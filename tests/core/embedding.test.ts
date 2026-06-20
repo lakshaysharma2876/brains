@@ -22,4 +22,11 @@ describe("local deterministic embeddings", () => {
 
     expect(cosineSimilarity(query, related)).toBeGreaterThan(cosineSimilarity(query, unrelated));
   });
+
+  it("does not treat inherited object keys as synonym hint lists", () => {
+    const result = embedText("constructor prototype toString");
+
+    expect(result.vector).toHaveLength(64);
+    expect(result.tokenCount).toBeGreaterThan(0);
+  });
 });

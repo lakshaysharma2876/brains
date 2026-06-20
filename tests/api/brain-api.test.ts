@@ -9,6 +9,10 @@ import { resetBrainStoreForTests } from "@/lib/server/store";
 
 describe("brain API routes", () => {
   beforeEach(() => {
+    process.env.BRAIN_INDEX_PATH = "data/private/__missing-test-brain-index.json";
+    delete process.env.BRAIN_INDEX_URL;
+    delete process.env.OPENAI_BRAIN_INDEX_FILE_ID;
+    delete process.env.OPENAI_VECTOR_STORE_ID;
     resetBrainStoreForTests();
   });
 

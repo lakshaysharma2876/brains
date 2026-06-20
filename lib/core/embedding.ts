@@ -5,7 +5,7 @@ export const LOCAL_EMBEDDING_DIMENSIONS = 64;
 
 const TOKEN_PATTERN = /[a-z0-9][a-z0-9'_-]*/gi;
 
-const SYNONYM_HINTS: Record<string, string[]> = {
+const SYNONYM_HINTS: Record<string, string[]> = Object.freeze({
   contract: ["legal", "msa", "agreement", "obligation"],
   legal: ["contract", "msa", "agreement", "privacy"],
   client: ["customer", "account", "project"],
@@ -15,7 +15,7 @@ const SYNONYM_HINTS: Record<string, string[]> = {
   brand: ["marketing", "visual", "studio"],
   finance: ["invoice", "payment", "budget"],
   travel: ["flight", "hotel", "booking"]
-};
+});
 
 export function tokenize(text: string): string[] {
   return (text.toLowerCase().match(TOKEN_PATTERN) ?? []).filter((token) => token.length > 1);
@@ -84,7 +84,8 @@ function expandTokens(tokens: string[]): string[] {
   const expanded: string[] = [];
   for (const token of tokens) {
     expanded.push(token);
-    for (const hint of SYNONYM_HINTS[token] ?? []) {
+    const hints = Object.hasOwn(SYNONYM_HINTS, token) ? SYNONYM_HINTS[token] : [];
+    for (const hint of hints) {
       expanded.push(`hint:${hint}`);
     }
   }

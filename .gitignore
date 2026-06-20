@@ -1,6 +1,7 @@
 .DS_Store
 node_modules
 .next
+.vercel
 out
 dist
 coverage
@@ -8,6 +9,7 @@ test-results
 playwright-report
 .env
 .env.local
+.env*.rtf
 *.log
 tsconfig.tsbuildinfo
 data/private/
