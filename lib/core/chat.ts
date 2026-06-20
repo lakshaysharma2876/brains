@@ -29,6 +29,8 @@ export interface ChatResponse {
   cost: CostEstimate;
 }
 
+const MIN_STRONG_RETRIEVAL_SCORE = 0.3;
+
 export function createChatResponse({ question, documents, chunks, graph, model = "gpt-5.5" }: ChatRequest): ChatResponse {
   const documentById = new Map(documents.map((document) => [document.id, document]));
   const index = new ExactVectorIndex();
@@ -44,6 +46,28 @@ export function createChatResponse({ question, documents, chunks, graph, model =
   );
 
   const retrievals = index.search(embedText(question).vector, { limit: 5 });
+  const topScore = retrievals[0]?.score ?? 0;
+  if (topScore < MIN_STRONG_RETRIEVAL_SCORE) {
+    const answer =
+      "That is not indexed in the loaded Tong Guan memory yet. The real email corpus needs a stronger retrieved source match before I can answer from memory.";
+    const graphForNoMatch = activateGraphForQuery(graph, chunks, question, 0);
+    return {
+      answer,
+      citations: [],
+      activatedNodeIds: [],
+      graph: {
+        ...graphForNoMatch,
+        nodes: graph.nodes,
+        edges: graph.edges
+      },
+      cost: calculateModelCost({
+        model,
+        inputTokens: estimateTokens(question),
+        outputTokens: estimateTokens(answer)
+      })
+    };
+  }
+
   const citations = retrievals.map((result) => {
     const chunk = chunks.find((candidate) => candidate.id === result.id);
     const document = chunk ? documentById.get(chunk.documentId) : undefined;

@@ -59,7 +59,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
   return (
     <group ref={group}>
       <points geometry={particleGeometry}>
-        <pointsMaterial size={0.045} vertexColors transparent opacity={0.72} sizeAttenuation depthWrite={false} />
+        <pointsMaterial size={0.064} vertexColors transparent opacity={0.86} sizeAttenuation depthWrite={false} />
       </points>
 
       <lineSegments geometry={edgeGeometry}>
@@ -78,7 +78,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
           className="pointer-events-none select-none rounded border border-white/10 bg-black/55 px-2 py-1 text-[10px] text-mist backdrop-blur-md"
         >
           <div>{cluster.label}</div>
-          <div className="text-[9px] text-muted">{cluster.nodeIds.length.toLocaleString()} nodes</div>
+          <div className="text-[9px] text-muted">{cluster.nodeIds.length.toLocaleString()} indexed nodes</div>
         </Html>
       ))}
 
@@ -129,7 +129,7 @@ function createParticleGeometry(graph: SemanticGraph | ActivatedGraph): THREE.Bu
 
   for (const cluster of graph.clusters) {
     const baseNodes = cluster.nodeIds.map((id) => nodeById.get(id)).filter((node): node is GraphNode => Boolean(node));
-    const count = Math.max(180, Math.min(720, baseNodes.length * 160 + 220));
+    const count = Math.max(1250, Math.min(3200, baseNodes.length * 900 + 900));
     for (let index = 0; index < count; index += 1) {
       const anchor = baseNodes[index % Math.max(1, baseNodes.length)] ?? {
         x: cluster.centroid[0],
@@ -138,16 +138,16 @@ function createParticleGeometry(graph: SemanticGraph | ActivatedGraph): THREE.Bu
         color: cluster.color,
         activation: undefined
       };
-      const seed = stableHash(`${cluster.id}:${index}`);
-      const radius = 2.2 + ((seed >>> 4) % 1000) / 105;
-      const angle = ((seed % 360) / 360) * Math.PI * 2;
-      const vertical = (((seed >>> 14) % 1000) / 1000 - 0.5) * 5.5;
+      const hash = stableHash(`${cluster.id}:${index}`);
+      const radius = 2.8 + ((hash >>> 4) % 1000) / 78;
+      const angle = ((hash % 360) / 360) * Math.PI * 2;
+      const vertical = (((hash >>> 14) % 1000) / 1000 - 0.5) * 7.2;
       const activation = anchor.activation ?? 0;
       const active = activation > 0.68;
 
       positions.push(anchor.x + Math.cos(angle) * radius, anchor.y + vertical, anchor.z + Math.sin(angle) * radius);
       color.set(active ? (activation > 0.82 ? "#72ff6a" : "#33f5ff") : "#d7dee0");
-      const intensity = active ? 0.95 : 0.34 + ((seed >>> 8) % 100) / 180;
+      const intensity = active ? 0.95 : 0.34 + ((hash >>> 8) % 100) / 180;
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }
   }

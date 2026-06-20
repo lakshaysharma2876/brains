@@ -5,7 +5,7 @@ import { Loader2, MessageSquarePlus, Send, Sparkles } from "lucide-react";
 import type { ChatMessage } from "./types";
 
 export function ChatPanel({ messages, pending, onSubmit }: { messages: ChatMessage[]; pending: boolean; onSubmit: (question: string) => void }) {
-  const [question, setQuestion] = useState("What were the key decisions and action items from Alpha Project?");
+  const [question, setQuestion] = useState("");
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +64,7 @@ export function ChatPanel({ messages, pending, onSubmit }: { messages: ChatMessa
         <input
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
-          placeholder="Ask a follow up..."
+          placeholder="Ask about indexed email memory..."
           className="min-w-0 flex-1 rounded-md border border-line bg-black/30 px-3 text-sm text-mist outline-none focus:border-cyan/60"
         />
         <button className="flex h-10 w-10 items-center justify-center rounded-md border border-line bg-bio/10 text-bio hover:bg-bio/20" aria-label="Send query">

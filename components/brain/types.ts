@@ -1,10 +1,33 @@
-import type { ActivatedGraph, CostEstimate, GraphNode, KnowledgeChunk, KnowledgeDocument, SemanticGraph, SkillDefinition } from "@/lib/core/types";
+import type {
+  ActivatedGraph,
+  CostEstimate,
+  GraphNode,
+  KnowledgeChunk,
+  KnowledgeDocument,
+  SemanticGraph,
+  SkillDefinition,
+  StyleProfile,
+  TrainingExample
+} from "@/lib/core/types";
 
 export interface BrainState {
   graph: SemanticGraph | ActivatedGraph;
   documents: Array<Pick<KnowledgeDocument, "id" | "title" | "sourceName" | "sourceType" | "createdAt" | "tags">>;
   sources: Array<{ name: string; path: string; bytes: number; note: string }>;
   skills: SkillDefinition[];
+  styleProfile: StyleProfile | null;
+  trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
+  corpus: {
+    clientName: "Tong Guan";
+    indexStatus: "ready" | "unindexed" | "ephemeral_import";
+    realEmailCorpusIndexed: boolean;
+    privateEmailBytesAvailable: number;
+    indexedSource: "brain_index" | "none" | "ephemeral_upload";
+    messageCount: number;
+    sentMessageCount: number;
+    embeddingModel: string | null;
+    nextStep: string;
+  };
   stats: {
     documentCount: number;
     chunkCount: number;
@@ -12,6 +35,7 @@ export interface BrainState {
     clusterCount: number;
     estimatedEmbeddingCostUsd: number;
     estimatedCustomerEmbeddingCostUsd: number;
+    visualNodeCount: number;
   };
   pricing: Record<string, unknown>;
 }

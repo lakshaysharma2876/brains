@@ -7,12 +7,17 @@ import type { BrainState } from "./types";
 export function StatusBar({ state, latestCost }: { state: BrainState | null; latestCost?: CostEstimate }) {
   return (
     <footer className="grid grid-cols-2 gap-0 border-t border-line bg-black/85 text-xs text-muted md:grid-cols-5">
-      <StatusCell icon={<Activity className="h-4 w-4 text-bio" />} label="Ingestion" value="Idle" detail="Last sync: local runtime" />
+      <StatusCell
+        icon={<Activity className="h-4 w-4 text-amber" />}
+        label="Ingestion"
+        value={state ? indexStatusLabel(state.corpus.indexStatus) : "Loading"}
+        detail={state ? `${formatBytes(state.corpus.privateEmailBytesAvailable)} private export available` : "Waiting for state"}
+      />
       <StatusCell
         icon={<Database className="h-4 w-4 text-cyan" />}
         label="Embeddings"
         value={state ? `${state.stats.chunkCount.toLocaleString()} chunks` : "Loading"}
-        detail="text-embedding-3-small priced"
+        detail={state?.corpus.embeddingModel ?? "No vector index loaded"}
       />
       <StatusCell
         icon={<GitBranch className="h-4 w-4 text-bio" />}
@@ -47,4 +52,24 @@ function StatusCell({ icon, label, value, detail }: { icon: React.ReactNode; lab
       </div>
     </div>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) {
+    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  }
+  if (bytes >= 1_000_000) {
+    return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  }
+  return `${bytes} B`;
+}
+
+function indexStatusLabel(status: BrainState["corpus"]["indexStatus"]): string {
+  if (status === "ready") {
+    return "Indexed";
+  }
+  if (status === "ephemeral_import") {
+    return "Temporary import";
+  }
+  return "Unindexed";
 }

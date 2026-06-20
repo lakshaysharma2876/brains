@@ -101,3 +101,42 @@ export interface SkillDefinition {
   name: string;
   instruction: string;
 }
+
+export interface StyleProfile {
+  ownerName: string;
+  ownerEmails: string[];
+  sampleCount: number;
+  commonSignoffs: string[];
+  commonPhrases: string[];
+  averageSentenceLength: number;
+  toneSummary: string;
+}
+
+export interface TrainingExample {
+  id: string;
+  sourceDocumentId: string;
+  prompt: string;
+  completion: string;
+  createdAt: string;
+}
+
+export interface BrainIndex {
+  version: 1;
+  builtAt: string;
+  corpus: {
+    clientName: string;
+    sourceLabel: string;
+    sourcePaths: string[];
+    messageCount: number;
+    sentMessageCount: number;
+    documentCount: number;
+    chunkCount: number;
+    embeddingModel: string;
+    embeddingDimensions: number;
+  };
+  documents: KnowledgeDocument[];
+  chunks: Required<Pick<KnowledgeChunk, "id" | "documentId" | "text" | "tokenCount" | "embedding">>[];
+  graph: SemanticGraph;
+  styleProfile: StyleProfile;
+  trainingExamples: TrainingExample[];
+}

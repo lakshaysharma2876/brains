@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
 
-test("renders a nonblank graph and activates nodes from chat", async ({ page }) => {
+test("renders a nonblank graph and activates nodes from an imported source", async ({ page }) => {
+  await page.request.post("/api/brain/import", {
+    data: {
+      name: "client-beta-note.txt",
+      content:
+        "Client Beta asked Krishna to prepare a pricing proposal, legal summary, project scope, and operations handoff. ".repeat(35),
+      sourceType: "text"
+    }
+  });
+
   await page.goto("/");
 
   await expect(page.getByText("Second Brain").first()).toBeVisible();
@@ -9,10 +18,10 @@ test("renders a nonblank graph and activates nodes from chat", async ({ page }) 
   await expect(canvas).toBeVisible();
   await expect.poll(() => screenshotHasLitPixels(canvas)).toBe(true);
 
-  await page.getByPlaceholder("Ask a follow up...").fill("What were Alpha Project decisions and action items?");
+  await page.getByPlaceholder("Ask about indexed email memory...").fill("What did Client Beta ask Krishna to prepare?");
   await page.getByLabel("Send query").click();
 
-  await expect(page.getByText("The strongest memory").last()).toBeVisible();
+  await expect(page.getByText("Client Beta").last()).toBeVisible();
   await expect(page.getByText("Estimated total").last()).toBeVisible();
 });
 

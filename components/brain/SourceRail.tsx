@@ -1,11 +1,12 @@
 "use client";
 
-import { ChangeEvent, useRef } from "react";
-import { CalendarDays, FileArchive, Folder, ImageIcon, Inbox, Plus, Search, Upload } from "lucide-react";
+import { ChangeEvent, useMemo, useRef } from "react";
+import { FileArchive, FileText, Inbox, Plus, Search, Tags, Upload } from "lucide-react";
 import type { BrainState } from "./types";
 
 export function SourceRail({ state, onImport, pending }: { state: BrainState | null; onImport: (file: File) => void; pending: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const tagCounts = useMemo(() => countTags(state), [state]);
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -40,31 +41,42 @@ export function SourceRail({ state, onImport, pending }: { state: BrainState | n
         <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto px-3 py-4">
-          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Dats Gmail Export" count={state?.sources.length ?? 5} active>
+          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Guan Gmail Export" count={state?.sources.length ?? 0} active>
             {(state?.sources ?? []).map((source) => (
               <SourceRow key={source.name} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
             ))}
           </SourceGroup>
 
-          <SourceGroup icon={<Folder className="h-4 w-4" />} title="Documents" count={3214}>
-            <SourceRow icon={<CalendarDays className="h-4 w-4" />} label="Recent briefs" meta="128 files" />
-            <SourceRow icon={<ImageIcon className="h-4 w-4" />} label="Images" meta="2,931 files" />
+          <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={state?.documents.length ?? 0}>
+            {(state?.documents ?? []).slice(0, 8).map((document) => (
+              <SourceRow key={document.id} icon={<FileText className="h-4 w-4" />} label={document.title} meta={document.sourceType} />
+            ))}
+            {state && state.documents.length === 0 ? <EmptyRow label="No corpus index loaded" /> : null}
           </SourceGroup>
 
           <div className="mt-5 border-t border-line pt-4">
-            <div className="mb-2 text-[11px] font-medium uppercase text-muted">Smart collections</div>
-            {["Recent 30 days", "High priority", "Follow ups", "Contracts and legal", "People"].map((label, index) => (
-              <div key={label} className="flex items-center justify-between rounded-md px-2 py-2 text-xs text-muted hover:bg-white/[0.04] hover:text-mist">
-                <span>{label}</span>
-                <span className="rounded border border-line px-2 py-0.5 text-[10px]">{[4219, 1083, 892, 1144, 2341][index].toLocaleString()}</span>
+            <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
+              <Tags className="h-3.5 w-3.5" />
+              Collections
+            </div>
+            {tagCounts.length > 0 ? (
+              tagCounts.map(([label, count]) => (
+                <div key={label} className="flex items-center justify-between rounded-md px-2 py-2 text-xs text-muted hover:bg-white/[0.04] hover:text-mist">
+                  <span>{label}</span>
+                  <span className="rounded border border-line px-2 py-0.5 text-[10px]">{count.toLocaleString()}</span>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-md border border-dashed border-line px-3 py-4 text-xs text-muted">
+                Collections appear after real memories are indexed.
               </div>
-            ))}
+            )}
           </div>
         </div>
 
         <div className="border-t border-line px-4 py-3 text-xs text-muted">
-          <div className="font-semibold text-mist">Misty Interactive Studios</div>
-          <div>themisty.com / Krishna Gupta</div>
+          <div className="font-semibold text-mist">{state?.corpus.realEmailCorpusIndexed ? "Real corpus indexed" : "Corpus not indexed"}</div>
+          <div>{state?.corpus.embeddingModel ?? "No embedding index loaded"}</div>
         </div>
       </div>
     </aside>
@@ -109,6 +121,20 @@ function SourceRow({ icon, label, meta }: { icon: React.ReactNode; label: string
       <span className="shrink-0 text-[10px]">{meta}</span>
     </div>
   );
+}
+
+function EmptyRow({ label }: { label: string }) {
+  return <div className="rounded-md border border-dashed border-line px-3 py-4 text-xs text-muted">{label}</div>;
+}
+
+function countTags(state: BrainState | null): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const document of state?.documents ?? []) {
+    for (const tag of document.tags) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+  }
+  return Array.from(counts.entries()).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
 }
 
 function formatBytes(bytes: number): string {

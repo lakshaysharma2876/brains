@@ -12,17 +12,22 @@ describe("brain API routes", () => {
     resetBrainStoreForTests();
   });
 
-  it("returns seeded graph state and Tong Dats manifest", async () => {
+  it("returns an unindexed Tong Dats state with no synthetic memories", async () => {
     const response = await getState();
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json.graph.nodes.length).toBeGreaterThan(0);
+    expect(json.graph.nodes.length).toBe(0);
     expect(json.sources[0].name).toBe("Set1.zip");
-    expect(json.stats.documentCount).toBeGreaterThan(0);
+    expect(json.stats.documentCount).toBe(0);
+    expect(json.stats.chunkCount).toBe(0);
+    expect(json.corpus.clientName).toBe("Tong Guan");
+    expect(json.corpus.indexStatus).toBe("unindexed");
+    expect(json.corpus.realEmailCorpusIndexed).toBe(false);
+    expect(json.corpus.indexedSource).toBe("none");
   });
 
-  it("imports text-like content and rebuilds the graph", async () => {
+  it("imports text-like content into a temporary index and rebuilds the graph", async () => {
     const response = await importSource(
       new Request("http://localhost/api/brain/import", {
         method: "POST",
@@ -38,27 +43,65 @@ describe("brain API routes", () => {
 
     expect(response.status).toBe(200);
     expect(json.importedDocuments).toBe(1);
-    expect(json.state.stats.documentCount).toBeGreaterThan(6);
+    expect(json.state.stats.documentCount).toBe(1);
+    expect(json.state.corpus.indexStatus).toBe("ephemeral_import");
+    expect(json.state.corpus.realEmailCorpusIndexed).toBe(false);
     expect(json.state.graph.nodes.some((node: { label: string }) => node.label.includes("Client Beta"))).toBe(true);
   });
 
-  it("runs retrieval chat and returns graph activation with cost", async () => {
+  it("deduplicates repeated imports by document id", async () => {
+    const request = () =>
+      importSource(
+        new Request("http://localhost/api/brain/import", {
+          method: "POST",
+          body: JSON.stringify({
+            name: "duplicate-note.txt",
+            content: "Client Beta asked Krishna to prepare a pricing proposal and legal summary.",
+            sourceType: "text"
+          }),
+          headers: { "content-type": "application/json" }
+        })
+      );
+
+    await request();
+    const response = await request();
+    const json = await response.json();
+
+    expect(json.importedDocuments).toBe(0);
+    expect(json.state.stats.documentCount).toBe(1);
+  });
+
+  it("refuses memory answers until the real corpus is indexed", async () => {
     const response = await queryBrain(
       new Request("http://localhost/api/brain/query", {
         method: "POST",
-        body: JSON.stringify({ question: "What were Alpha Project decisions and action items?" }),
+        body: JSON.stringify({ question: "Who is Tong Guan?" }),
         headers: { "content-type": "application/json" }
       })
     );
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json.answer).toContain("Alpha Project");
-    expect(json.activatedNodeIds.length).toBeGreaterThan(0);
-    expect(json.cost.customerCostUsd).toBeGreaterThan(json.cost.modelCostUsd);
+    expect(json.answer).toContain("has not been indexed");
+    expect(json.citations).toHaveLength(0);
+    expect(json.activatedNodeIds).toHaveLength(0);
+    expect(json.cost.customerCostUsd).toBe(0);
   });
 
   it("returns node details by id", async () => {
+    await importSource(
+      new Request("http://localhost/api/brain/import", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "node-note.txt",
+          content:
+            "Client Beta asked Krishna to prepare a pricing proposal and legal summary. ".repeat(40) +
+            "The team also needs follow up owners, project scope, finance review, and an operations handoff.",
+          sourceType: "text"
+        }),
+        headers: { "content-type": "application/json" }
+      })
+    );
     const state = await (await getState()).json();
     const nodeId = state.graph.nodes[0].id;
     const response = await getNode(new Request(`http://localhost/api/brain/node/${encodeURIComponent(nodeId)}`), {
@@ -72,6 +115,17 @@ describe("brain API routes", () => {
   });
 
   it("exports RAG and fine-tuning datasets", async () => {
+    await importSource(
+      new Request("http://localhost/api/brain/import", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "export-note.txt",
+          content: "Client Beta asked Krishna to prepare a pricing proposal and legal summary.",
+          sourceType: "text"
+        }),
+        headers: { "content-type": "application/json" }
+      })
+    );
     const ragResponse = await exportDataset(new Request("http://localhost/api/brain/export?format=rag"));
     const fineTuneResponse = await exportDataset(new Request("http://localhost/api/brain/export?format=finetune"));
 

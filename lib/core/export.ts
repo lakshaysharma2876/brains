@@ -1,6 +1,20 @@
-import type { KnowledgeChunk, KnowledgeDocument } from "./types";
+import type { KnowledgeChunk, KnowledgeDocument, TrainingExample } from "./types";
 
-export function exportFineTuneJsonl(documents: KnowledgeDocument[]): string {
+export function exportFineTuneJsonl(documents: KnowledgeDocument[], trainingExamples: TrainingExample[] = []): string {
+  if (trainingExamples.length > 0) {
+    return trainingExamples
+      .map((example) =>
+        JSON.stringify({
+          messages: [
+            { role: "system", content: "You are Tong Guan's second brain. Match Tong's writing style while staying grounded in memory." },
+            { role: "user", content: example.prompt },
+            { role: "assistant", content: example.completion }
+          ]
+        })
+      )
+      .join("\n");
+  }
+
   return documents
     .map((document) =>
       JSON.stringify({

@@ -5,7 +5,8 @@ export const runtime = "nodejs";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const detail = getBrainStore().nodeDetail(decodeURIComponent(id));
+  const store = await getBrainStore();
+  const detail = store.nodeDetail(decodeURIComponent(id));
   if (!detail) {
     return NextResponse.json({ error: "Node not found." }, { status: 404 });
   }

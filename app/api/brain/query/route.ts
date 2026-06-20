@@ -10,5 +10,6 @@ export async function POST(request: Request) {
   }
 
   const model = body.model && isChatModel(body.model) ? body.model : "gpt-5.5";
-  return NextResponse.json(getBrainStore().query(body.question, model));
+  const store = await getBrainStore();
+  return NextResponse.json(await store.query(body.question, model));
 }

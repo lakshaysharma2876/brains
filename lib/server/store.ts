@@ -1,19 +1,47 @@
-import { seedDocuments } from "@/data/seed-documents";
 import { tongDatsManifest } from "@/data/tong-dats-manifest";
+import { createEmptyGraph } from "@/lib/core/brain-index";
 import { createChatResponse } from "@/lib/core/chat";
-import { calculateEmbeddingCost, EMBEDDING_PRICING, MODEL_PRICING } from "@/lib/core/cost";
+import { calculateEmbeddingCost, calculateModelCost, EMBEDDING_PRICING, MODEL_PRICING } from "@/lib/core/cost";
 import { exportFineTuneJsonl, exportRagEvalJsonl } from "@/lib/core/export";
 import { buildSemanticGraph } from "@/lib/core/graph";
 import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
+import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
+import { generateGroundedAnswer } from "@/lib/server/openai-chat";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
-import type { GraphEdge, GraphNode, KnowledgeChunk, KnowledgeDocument, SemanticGraph, SkillDefinition, SourceType } from "@/lib/core/types";
+import type {
+  BrainIndex,
+  GraphEdge,
+  GraphNode,
+  KnowledgeChunk,
+  KnowledgeDocument,
+  SemanticGraph,
+  SkillDefinition,
+  SourceType,
+  StyleProfile,
+  TrainingExample
+} from "@/lib/core/types";
+
+export type CorpusIndexStatus = "ready" | "unindexed" | "ephemeral_import";
 
 export interface BrainSnapshot {
   graph: SemanticGraph;
   documents: Array<Pick<KnowledgeDocument, "id" | "title" | "sourceName" | "sourceType" | "createdAt" | "tags">>;
   sources: typeof tongDatsManifest;
   skills: SkillDefinition[];
+  styleProfile: StyleProfile | null;
+  trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
+  corpus: {
+    clientName: "Tong Guan";
+    indexStatus: CorpusIndexStatus;
+    realEmailCorpusIndexed: boolean;
+    privateEmailBytesAvailable: number;
+    indexedSource: "brain_index" | "none" | "ephemeral_upload";
+    messageCount: number;
+    sentMessageCount: number;
+    embeddingModel: string | null;
+    nextStep: string;
+  };
   stats: {
     documentCount: number;
     chunkCount: number;
@@ -21,6 +49,7 @@ export interface BrainSnapshot {
     clusterCount: number;
     estimatedEmbeddingCostUsd: number;
     estimatedCustomerEmbeddingCostUsd: number;
+    visualNodeCount: number;
   };
   pricing: {
     chat: typeof MODEL_PRICING;
@@ -36,27 +65,42 @@ export interface ImportPayload {
 }
 
 class BrainStore {
-  private documents: KnowledgeDocument[] = structuredClone(seedDocuments);
-  private chunks: KnowledgeChunk[] = [];
+  private readonly index: BrainIndex | null;
+  private documents: KnowledgeDocument[];
+  private chunks: KnowledgeChunk[];
   private graph: SemanticGraph;
-  private skills: SkillDefinition[] = parseSkillsMarkdown(`# Legal Review
-Extract contract obligations, renewal dates, owners, and missing signatures.
+  private indexStatus: CorpusIndexStatus;
+  private styleProfile: StyleProfile | null;
+  private trainingExamples: TrainingExample[];
+  private skills: SkillDefinition[] = parseSkillsMarkdown(`# Tong Guan Voice
+Answer in Tong Guan's style only when the real corpus index has sent-email examples. Keep factual claims grounded in retrieved memories.
 
-## Follow Up Tone
-Reply concisely with owner, next action, and source citation.
+## Memory Discipline
+If the corpus has not been indexed or no strong source match exists, say that instead of guessing.
 `);
 
-  constructor() {
-    this.chunks = chunkDocuments(this.documents, { maxTokens: 80 });
-    this.graph = buildSemanticGraph(this.documents, this.chunks);
+  private constructor(index: BrainIndex | null) {
+    this.index = index;
+    this.documents = index?.documents ?? [];
+    this.chunks = index?.chunks ?? [];
+    this.graph = index?.graph ?? createEmptyGraph();
+    this.indexStatus = index ? "ready" : "unindexed";
+    this.styleProfile = index?.styleProfile ?? null;
+    this.trainingExamples = index?.trainingExamples ?? [];
+  }
+
+  static async create(): Promise<BrainStore> {
+    return new BrainStore(await loadBrainIndex());
   }
 
   snapshot(): BrainSnapshot {
     const embeddingTokens = this.chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0);
+    const privateEmailBytesAvailable = tongDatsManifest.reduce((sum, source) => sum + source.bytes, 0);
     const embeddingCost = calculateEmbeddingCost({
       model: "text-embedding-3-small",
       inputTokens: embeddingTokens
     });
+    const realEmailCorpusIndexed = this.indexStatus === "ready";
 
     return {
       graph: this.graph,
@@ -70,13 +114,29 @@ Reply concisely with owner, next action, and source citation.
       })),
       sources: tongDatsManifest,
       skills: this.skills,
+      styleProfile: this.styleProfile,
+      trainingExamples: this.trainingExamples.map(({ id, createdAt, sourceDocumentId }) => ({ id, createdAt, sourceDocumentId })),
+      corpus: {
+        clientName: "Tong Guan",
+        indexStatus: this.indexStatus,
+        realEmailCorpusIndexed,
+        privateEmailBytesAvailable,
+        indexedSource: realEmailCorpusIndexed ? "brain_index" : this.indexStatus === "ephemeral_import" ? "ephemeral_upload" : "none",
+        messageCount: this.index?.corpus.messageCount ?? this.documents.length,
+        sentMessageCount: this.index?.corpus.sentMessageCount ?? this.trainingExamples.length,
+        embeddingModel: this.index?.corpus.embeddingModel ?? null,
+        nextStep: realEmailCorpusIndexed
+          ? "Real corpus index loaded."
+          : "Run npm run ingest:tong-guan and provide BRAIN_INDEX_PATH or BRAIN_INDEX_URL to this deployment."
+      },
       stats: {
         documentCount: this.documents.length,
         chunkCount: this.chunks.length,
         edgeCount: this.graph.edges.length,
         clusterCount: this.graph.clusters.length,
         estimatedEmbeddingCostUsd: embeddingCost.modelCostUsd,
-        estimatedCustomerEmbeddingCostUsd: embeddingCost.customerCostUsd
+        estimatedCustomerEmbeddingCostUsd: embeddingCost.customerCostUsd,
+        visualNodeCount: this.graph.nodes.length
       },
       pricing: {
         chat: MODEL_PRICING,
@@ -92,16 +152,42 @@ Reply concisely with owner, next action, and source citation.
         ? parseMbox(payload.content, payload.name)
         : ingestText(payload.content, payload.name, payload.sourceType ?? "text");
 
-    this.documents = [...documents, ...this.documents];
-    this.rebuild();
+    const existingDocumentIds = new Set(this.documents.map((document) => document.id));
+    const newDocuments = documents.filter((document) => !existingDocumentIds.has(document.id));
+    this.documents = [...newDocuments, ...this.documents];
+    if (newDocuments.length > 0) {
+      this.rebuild();
+    }
+    if (newDocuments.length > 0 && this.indexStatus === "unindexed") {
+      this.indexStatus = "ephemeral_import";
+    }
 
     return {
-      importedDocuments: documents.length,
+      importedDocuments: newDocuments.length,
       state: this.snapshot()
     };
   }
 
-  query(question: string, model: ChatModel = "gpt-5.5") {
+  async query(question: string, model: ChatModel = "gpt-5.5") {
+    if (this.chunks.length === 0) {
+      const answer =
+        "The Tong Guan corpus has not been indexed yet. Run the ingestion pipeline and attach a real brain index before asking memory questions.";
+      return {
+        answer,
+        citations: [],
+        activatedNodeIds: [],
+        graph: { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] },
+        cost: {
+          model,
+          inputTokens: 0,
+          outputTokens: 0,
+          modelCostUsd: 0,
+          customerCostUsd: 0,
+          markupRate: 0.3
+        }
+      };
+    }
+
     const response = createChatResponse({
       question,
       documents: this.documents,
@@ -109,6 +195,21 @@ Reply concisely with owner, next action, and source citation.
       graph: this.graph,
       model
     });
+    const generated = await generateGroundedAnswer({
+      question,
+      citations: response.citations,
+      styleProfile: this.styleProfile,
+      skills: this.skills,
+      model
+    });
+    if (generated) {
+      response.answer = generated.answer;
+      response.cost = calculateModelCost({
+        model,
+        inputTokens: generated.inputTokens,
+        outputTokens: generated.outputTokens
+      });
+    }
     this.graph = {
       nodes: response.graph.nodes,
       edges: response.graph.edges,
@@ -135,7 +236,7 @@ Reply concisely with owner, next action, and source citation.
   }
 
   export(format: "rag" | "finetune" = "rag"): string {
-    return format === "finetune" ? exportFineTuneJsonl(this.documents) : exportRagEvalJsonl(this.chunks);
+    return format === "finetune" ? exportFineTuneJsonl(this.documents, this.trainingExamples) : exportRagEvalJsonl(this.chunks);
   }
 
   getSkills(): SkillDefinition[] {
@@ -153,14 +254,16 @@ Reply concisely with owner, next action, and source citation.
   }
 }
 
-let store = new BrainStore();
+let storePromise: Promise<BrainStore> | null = null;
 
-export function getBrainStore(): BrainStore {
-  return store;
+export async function getBrainStore(): Promise<BrainStore> {
+  storePromise ??= BrainStore.create();
+  return storePromise;
 }
 
 export function resetBrainStoreForTests(): void {
-  store = new BrainStore();
+  resetBrainIndexCacheForTests();
+  storePromise = BrainStore.create();
 }
 
 export function isChatModel(model: string): model is ChatModel {
@@ -182,4 +285,21 @@ function getNeighbors(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]) {
     .filter((item): item is { edge: GraphEdge; node: GraphNode } => Boolean(item.node))
     .sort((a, b) => b.edge.weight - a.edge.weight)
     .slice(0, 8);
+}
+
+function createQueryPlaceholder(question: string): GraphNode {
+  return {
+    id: "query-unindexed",
+    label: question,
+    type: "query",
+    clusterId: "query",
+    x: 0,
+    y: 0,
+    z: 0,
+    size: 1,
+    color: "#72ff6a",
+    importance: 0,
+    activation: 1,
+    metadata: { query: question }
+  };
 }

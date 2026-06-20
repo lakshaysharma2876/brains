@@ -1,8 +1,8 @@
 # Second Brain Platform
 
-Open-source vector database and visual knowledge-base platform created by Misty Interactive Studios Inc for Tong Dats.
+Open-source vector database and visual knowledge-base platform created by Misty Interactive Studios Inc for the Tong Guan client corpus.
 
-The app is a standalone Next.js web app designed for Vercel. It ingests Gmail exports and document-like content, chunks memories, creates local deterministic embeddings when no API key is present, stores vectors behind an adapter boundary, builds a semantic graph, and lets a user chat with the second brain while the relevant graph clusters light up.
+The app is a standalone Next.js web app designed for Vercel. It does not ship synthetic memories. A private offline ingestion job streams Tong Guan's Gmail export, chunks messages, creates embeddings, extracts sent-email training examples and style profile data, writes a private brain index, and the deployed app loads that index before answering memory questions.
 
 ## What Works
 
@@ -12,7 +12,8 @@ The app is a standalone Next.js web app designed for Vercel. It ingests Gmail ex
 - Query flow with citations, active graph nodes, and cost estimates
 - `skills.md` style instruction editor
 - RAG eval JSONL and fine-tuning JSONL export endpoints
-- Seed data plus Tong Dats manifest for the supplied Gmail Takeout files
+- Private `BrainIndex` loader via `BRAIN_INDEX_PATH` or `BRAIN_INDEX_URL`
+- Offline Tong Guan ingestion script with OpenAI embedding batches, style profile extraction, and sent-email training examples
 - Test coverage for core engine and API behavior
 
 ## Local Setup
@@ -51,13 +52,20 @@ Links:
 
 ## Environment
 
-The current app works without `OPENAI_API_KEY` by using local deterministic embeddings and local retrieval synthesis. Add an OpenAI key when replacing `lib/server/openai-provider.ts` with live Responses API calls.
+The app can render without secrets, but it will not answer corpus questions until a real index is loaded. With `OPENAI_API_KEY`, retrieved memories are sent to the OpenAI Responses API for grounded answers in Tong's observed style. Without it, the route falls back to deterministic sourced synthesis for local testing.
 
 ```bash
 cp .env.example .env.local
 ```
 
-## Tong Dats Data
+Runtime variables:
+
+- `OPENAI_API_KEY`: server-side OpenAI key for grounded answer generation.
+- `OPENAI_CHAT_MODEL`: model used by the Responses API, default `gpt-5.5`.
+- `BRAIN_INDEX_PATH`: local/private JSON index path, default `data/private/brain-index.json`.
+- `BRAIN_INDEX_URL`: HTTPS URL for the private index artifact in production.
+
+## Tong Guan Email Data
 
 The supplied export path is:
 
@@ -65,13 +73,34 @@ The supplied export path is:
 /Volumes/External 1/Second Brain Clients/Tong Dats/
 ```
 
-The raw export is too large to bundle into a Vercel app directly. Use the sampler to create a small local `.mbox` slice for import testing:
+The repo includes only a manifest for these private files. Raw emails and generated indexes are ignored by git. To build the real corpus index locally:
 
 ```bash
-npm run sample:tong-dats
+OPENAI_API_KEY=... npm run ingest:tong-guan
 ```
 
-For production-scale ingestion, run parsing, embedding, and graph projection in a background worker against durable storage. The local API route is intentionally suitable for demo uploads and small source slices, not multi-GB uploads through Vercel serverless limits.
+Useful options:
+
+```bash
+npm run ingest:tong-guan -- \
+  --source "/Volumes/External 1/Second Brain Clients/Tong Dats" \
+  --output data/private/brain-index.json \
+  --embedding-model text-embedding-3-small \
+  --graph-node-limit 3000 \
+  --owner-email tong@example.com
+```
+
+Parser-only smoke test without spending OpenAI tokens:
+
+```bash
+npm run ingest:tong-guan -- \
+  --source "/Volumes/External 1/Second Brain Clients/Tong Dats/set3.mbox" \
+  --output data/private/smoke-brain-index.json \
+  --max-messages 20 \
+  --local-embeddings
+```
+
+After ingestion, set `BRAIN_INDEX_PATH=data/private/brain-index.json` locally. For Vercel, upload the generated private index to private storage and set `BRAIN_INDEX_URL` to that URL. Do not commit raw private emails or generated index artifacts.
 
 ## API
 

@@ -9,7 +9,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Import requires a name and content." }, { status: 400 });
   }
 
-  return NextResponse.json(getBrainStore().import(payload));
+  const store = await getBrainStore();
+  return NextResponse.json(store.import(payload));
 }
 
 async function readPayload(request: Request): Promise<ImportPayload> {

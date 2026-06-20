@@ -10,3 +10,5 @@ playwright-report
 .env.local
 *.log
 tsconfig.tsbuildinfo
+data/private/
+*.brain-index.json

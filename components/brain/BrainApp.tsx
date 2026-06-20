@@ -20,7 +20,7 @@ const initialMessages: ChatMessage[] = [
     id: "welcome",
     role: "assistant",
     content:
-      "Tong Dats seed memory is online. Ask about projects, legal review, finance, operations, travel, or Misty Interactive Studios to light up the graph."
+      "No Tong Guan corpus index is loaded yet. I will not answer memory questions until a real brain index is connected."
   }
 ];
 
@@ -105,7 +105,7 @@ export function BrainApp() {
       {
         id: crypto.randomUUID(),
         role: "assistant",
-        content: `Imported ${file.name}. The graph has been re-indexed and clusters were refreshed.`
+        content: `Imported ${file.name} into a temporary in-memory index. Run the offline Tong Guan ingestion job for the real email corpus.`
       }
     ]);
   }
@@ -165,10 +165,20 @@ export function BrainApp() {
         <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
           <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
             <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
-              {state ? `${state.stats.chunkCount.toLocaleString()} vectors / ${state.stats.clusterCount} clusters` : "Loading graph"}
+              {state
+                ? `${state.stats.visualNodeCount.toLocaleString()} visual nodes / ${state.stats.chunkCount.toLocaleString()} embedded chunks`
+                : "Loading graph"}
             </div>
             <button className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-mist backdrop-blur-xl">3D</button>
           </div>
+          {state && state.stats.chunkCount === 0 ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
+              <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
+                <div className="mb-2 text-base font-semibold text-mist">Corpus not indexed</div>
+                <div>{state.corpus.nextStep}</div>
+              </div>
+            </div>
+          ) : null}
           <BrainGraph
             graph={state?.graph ?? null}
             activeNodeIds={activeNodeIds}
