@@ -15,7 +15,7 @@ export async function loadBrainIndex(): Promise<BrainIndex | null> {
   if (remoteUrl) {
     const response = await fetch(remoteUrl, { cache: "no-store" });
     if (!response.ok) {
-      throw new Error(`Failed to load BRAIN_INDEX_URL: ${response.status}`);
+      return handleBrainIndexLoadFailure(`Failed to load BRAIN_INDEX_URL: ${response.status}`);
     }
     cachedIndex = validateBrainIndex((await response.json()) as BrainIndex);
     return cachedIndex;
@@ -34,7 +34,7 @@ export async function loadBrainIndex(): Promise<BrainIndex | null> {
       }
     });
     if (!response.ok) {
-      throw new Error(`Failed to load OPENAI_BRAIN_INDEX_FILE_ID: ${response.status}`);
+      return handleBrainIndexLoadFailure(`Failed to load OPENAI_BRAIN_INDEX_FILE_ID: ${response.status}`);
     }
     cachedIndex = validateBrainIndex((await response.json()) as BrainIndex);
     return cachedIndex;
@@ -59,4 +59,13 @@ function validateBrainIndex(index: BrainIndex): BrainIndex {
     throw new Error("Invalid brain index artifact.");
   }
   return index;
+}
+
+function handleBrainIndexLoadFailure(message: string): BrainIndex | null {
+  if (process.env.OPENAI_VECTOR_STORE_ID) {
+    console.warn(`${message}. Continuing with OPENAI_VECTOR_STORE_ID only.`);
+    cachedIndex = null;
+    return cachedIndex;
+  }
+  throw new Error(message);
 }
