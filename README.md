@@ -64,6 +64,8 @@ Runtime variables:
 - `OPENAI_CHAT_MODEL`: model used by the Responses API, default `gpt-5.5`.
 - `BRAIN_INDEX_PATH`: local/private JSON index path, default `data/private/brain-index.json`.
 - `BRAIN_INDEX_URL`: HTTPS URL for the private index artifact in production.
+- `OPENAI_VECTOR_STORE_ID`: OpenAI Vector Store containing the full Gmail corpus.
+- `OPENAI_BRAIN_INDEX_FILE_ID`: private OpenAI file containing the visual/style brain index.
 
 ## Tong Guan Email Data
 
@@ -73,10 +75,10 @@ The supplied export path is:
 /Volumes/External 1/Second Brain Clients/Tong Dats/
 ```
 
-The repo includes only a manifest for these private files. Raw emails and generated indexes are ignored by git. To build the real corpus index locally:
+The repo includes only a manifest for these private files. Raw emails and generated indexes are ignored by git. To ingest the full real corpus into OpenAI Vector Stores and build the private visual/style brain index:
 
 ```bash
-OPENAI_API_KEY=... npm run ingest:tong-guan
+OPENAI_API_KEY=... npm run ingest:tong-guan -- --vector-store
 ```
 
 Useful options:
@@ -85,8 +87,10 @@ Useful options:
 npm run ingest:tong-guan -- \
   --source "/Volumes/External 1/Second Brain Clients/Tong Dats" \
   --output data/private/brain-index.json \
-  --embedding-model text-embedding-3-small \
+  --vector-store \
   --graph-node-limit 3000 \
+  --shard-max-messages 5000 \
+  --shard-max-bytes 90000000 \
   --owner-email tong@example.com
 ```
 
@@ -100,7 +104,12 @@ npm run ingest:tong-guan -- \
   --local-embeddings
 ```
 
-After ingestion, set `BRAIN_INDEX_PATH=data/private/brain-index.json` locally. For Vercel, upload the generated private index to private storage and set `BRAIN_INDEX_URL` to that URL. Do not commit raw private emails or generated index artifacts.
+After full ingestion, the script prints:
+
+- `OPENAI_VECTOR_STORE_ID`: all Gmail memory shards indexed by OpenAI file search.
+- `OPENAI_BRAIN_INDEX_FILE_ID`: private visual/style index loaded by the app.
+
+Set both in Vercel production along with `OPENAI_API_KEY`. For local testing, use `BRAIN_INDEX_PATH=data/private/brain-index.json`. Do not commit raw private emails or generated index artifacts.
 
 ## API
 

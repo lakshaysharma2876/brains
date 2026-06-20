@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -50,8 +50,11 @@ const maxMessages = args.maxMessages ? Number(args.maxMessages) : Number.POSITIV
 const batchSize = args.batchSize ? Number(args.batchSize) : 64;
 const graphNodeLimit = args.graphNodeLimit ? Number(args.graphNodeLimit) : 3000;
 const maxTrainingExamples = args.maxTrainingExamples ? Number(args.maxTrainingExamples) : 2000;
+const shardMaxMessages = args.shardMaxMessages ? Number(args.shardMaxMessages) : 1000;
+const shardMaxBytes = args.shardMaxBytes ? Number(args.shardMaxBytes) : 18_000_000;
 const ownerEmails = [...DEFAULT_OWNER_EMAILS, ...args.ownerEmail].map((email) => email.toLowerCase());
 const useLocalEmbeddings = Boolean(args.localEmbeddings);
+const useVectorStore = Boolean(args.vectorStore);
 const apiKey = process.env.OPENAI_API_KEY;
 
 if (!existsSync(source)) {
@@ -66,24 +69,40 @@ const state = {
   documents: [],
   chunks: [],
   pendingChunks: [],
+  visualDocuments: [],
+  visualChunks: [],
   trainingExamples: [],
   sentBodies: [],
   sourcePaths: [],
   sourceMessageCounts: new Map(),
   messageCount: 0,
+  documentCount: 0,
   sentMessageCount: 0,
   embeddingDimensions: 0,
+  vectorStoreId: args.vectorStoreId ?? "",
+  vectorStoreFiles: [],
+  currentShard: null,
+  shardSequence: 0,
   startedAt: Date.now()
 };
 
 console.log(`Starting Tong Guan ingestion from ${source}`);
-console.log(`Embedding model: ${useLocalEmbeddings ? "local-hash-embedding-v1 smoke test" : embeddingModel}`);
+console.log(`Embedding model: ${useVectorStore ? "OpenAI Vector Store file_search" : useLocalEmbeddings ? "local-hash-embedding-v1 smoke test" : embeddingModel}`);
 console.log(`Output: ${output}`);
 
 const tempDir = await mkdtemp(join(tmpdir(), "tong-ingest-"));
 try {
+  if (useVectorStore && !state.vectorStoreId) {
+    state.vectorStoreId = await createVectorStore();
+    console.log(`Created OpenAI vector store: ${state.vectorStoreId}`);
+  }
+
   await processSource(source);
-  await flushEmbeddings();
+  if (useVectorStore) {
+    await flushVectorShard();
+  } else {
+    await flushEmbeddings();
+  }
 
   const index = {
     version: 1,
@@ -94,24 +113,38 @@ try {
       sourcePaths: state.sourcePaths,
       messageCount: state.messageCount,
       sentMessageCount: state.sentMessageCount,
-      documentCount: state.documents.length,
-      chunkCount: state.chunks.length,
-      embeddingModel: useLocalEmbeddings ? "local-hash-embedding-v1" : embeddingModel,
-      embeddingDimensions: state.embeddingDimensions
+      documentCount: state.documentCount,
+      chunkCount: useVectorStore ? state.documentCount : state.chunks.length,
+      embeddingModel: useVectorStore ? "openai-vector-store" : useLocalEmbeddings ? "local-hash-embedding-v1" : embeddingModel,
+      embeddingDimensions: state.embeddingDimensions,
+      vectorStoreId: state.vectorStoreId || undefined,
+      vectorStoreFileCount: state.vectorStoreFiles.length
     },
-    documents: state.documents,
-    chunks: state.chunks,
-    graph: buildGraph(state.documents, state.chunks.slice(0, graphNodeLimit)),
+    documents: useVectorStore ? state.visualDocuments : state.documents,
+    chunks: useVectorStore ? state.visualChunks : state.chunks,
+    graph: buildGraph(useVectorStore ? state.visualDocuments : state.documents, (useVectorStore ? state.visualChunks : state.chunks).slice(0, graphNodeLimit)),
     styleProfile: buildStyleProfile(),
     trainingExamples: state.trainingExamples
   };
 
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, JSON.stringify(index), "utf8");
-  console.log(`Indexed ${state.messageCount.toLocaleString()} messages into ${state.chunks.length.toLocaleString()} embedded chunks.`);
+  let brainIndexFileId = "";
+  if (useVectorStore && args.uploadIndexFile !== "false") {
+    brainIndexFileId = await uploadOpenAIFile(output, "assistants");
+    console.log(`Uploaded brain index file: ${brainIndexFileId}`);
+  }
+  console.log(`Indexed ${state.messageCount.toLocaleString()} messages into ${useVectorStore ? `${state.vectorStoreFiles.length.toLocaleString()} vector-store shard files` : `${state.chunks.length.toLocaleString()} embedded chunks`}.`);
   console.log(`Captured ${state.trainingExamples.length.toLocaleString()} sent-email training examples.`);
+  if (state.vectorStoreId) {
+    console.log(`OPENAI_VECTOR_STORE_ID=${state.vectorStoreId}`);
+  }
+  if (brainIndexFileId) {
+    console.log(`OPENAI_BRAIN_INDEX_FILE_ID=${brainIndexFileId}`);
+  }
   console.log(`Wrote private brain index: ${output}`);
 } finally {
+  await closeCurrentShard();
   rmSync(tempDir, { recursive: true, force: true });
 }
 
@@ -212,15 +245,25 @@ async function handleMessage(rawMessage, sourceName) {
     return;
   }
 
-  state.documents.push(document);
+  if (!useVectorStore) {
+    state.documents.push(document);
+  }
+  state.documentCount += 1;
   const chunks = chunkDocument(document);
-  state.pendingChunks.push(...chunks);
+  if (useVectorStore) {
+    await appendDocumentToVectorShard(document);
+    addVisualSample(document, chunks);
+  } else {
+    state.pendingChunks.push(...chunks);
+  }
 
   const from = String(document.metadata.from ?? "").toLowerCase();
   const isSentByOwner = ownerEmails.some((email) => from.includes(email));
   if (isSentByOwner) {
     state.sentMessageCount += 1;
-    state.sentBodies.push(document.content);
+    if (state.sentBodies.length < maxTrainingExamples) {
+      state.sentBodies.push(document.content);
+    }
     if (state.trainingExamples.length < maxTrainingExamples) {
       state.trainingExamples.push({
         id: `train-${document.id}`,
@@ -232,16 +275,33 @@ async function handleMessage(rawMessage, sourceName) {
     }
   }
 
-  if (state.pendingChunks.length >= batchSize) {
+  if (!useVectorStore && state.pendingChunks.length >= batchSize) {
     await flushEmbeddings();
   }
 
   if (state.messageCount % 500 === 0) {
     const elapsed = Math.max(1, Math.round((Date.now() - state.startedAt) / 1000));
     console.log(
-      `Processed ${state.messageCount.toLocaleString()} messages, ${state.chunks.length.toLocaleString()} chunks, ${elapsed}s elapsed.`
+      `Processed ${state.messageCount.toLocaleString()} messages, ${useVectorStore ? state.vectorStoreFiles.length.toLocaleString() : state.chunks.length.toLocaleString()} ${useVectorStore ? "uploaded shards" : "chunks"}, ${elapsed}s elapsed.`
     );
   }
+}
+
+function addVisualSample(document, chunks) {
+  if (state.visualChunks.length >= graphNodeLimit) {
+    return;
+  }
+  state.visualDocuments.push({ ...document, content: document.content.slice(0, 1800) });
+  for (const chunk of chunks) {
+    if (state.visualChunks.length >= graphNodeLimit) {
+      break;
+    }
+    state.visualChunks.push({
+      ...chunk,
+      embedding: embedLocal(`${document.title}\n${chunk.text}`).vector
+    });
+  }
+  state.embeddingDimensions = 64;
 }
 
 async function flushEmbeddings() {
@@ -292,6 +352,156 @@ async function embedOpenAI(inputs) {
     }
   }
   throw lastError;
+}
+
+async function appendDocumentToVectorShard(document) {
+  if (!state.currentShard || state.currentShard.messageCount >= shardMaxMessages || state.currentShard.bytes >= shardMaxBytes) {
+    await flushVectorShard();
+    await openVectorShard();
+  }
+
+  const entry = formatVectorStoreDocument(document);
+  await writeToShard(entry);
+  state.currentShard.messageCount += 1;
+  state.currentShard.bytes += Buffer.byteLength(entry, "utf8");
+}
+
+async function openVectorShard() {
+  const path = join(tempDir, `tong-guan-shard-${String(state.shardSequence).padStart(5, "0")}.txt`);
+  state.shardSequence += 1;
+  state.currentShard = {
+    path,
+    stream: createWriteStream(path, { encoding: "utf8" }),
+    messageCount: 0,
+    bytes: 0
+  };
+}
+
+async function writeToShard(text) {
+  const stream = state.currentShard.stream;
+  if (stream.write(text)) {
+    return;
+  }
+  await new Promise((resolvePromise) => stream.once("drain", resolvePromise));
+}
+
+async function flushVectorShard() {
+  if (!state.currentShard || state.currentShard.messageCount === 0) {
+    await closeCurrentShard();
+    return;
+  }
+
+  const shard = state.currentShard;
+  await closeCurrentShard();
+  const fileId = await uploadOpenAIFile(shard.path, "assistants");
+  await attachFileToVectorStore(fileId);
+  await waitForVectorStoreFile(fileId);
+  state.vectorStoreFiles.push({
+    fileId,
+    path: basename(shard.path),
+    messageCount: shard.messageCount,
+    bytes: shard.bytes
+  });
+  console.log(
+    `Uploaded shard ${state.vectorStoreFiles.length.toLocaleString()}: ${shard.messageCount.toLocaleString()} messages, ${formatBytes(shard.bytes)}, file ${fileId}`
+  );
+  rmSync(shard.path, { force: true });
+}
+
+async function closeCurrentShard() {
+  if (!state.currentShard) {
+    return;
+  }
+  const stream = state.currentShard.stream;
+  await new Promise((resolvePromise, rejectPromise) => {
+    stream.once("error", rejectPromise);
+    stream.end(resolvePromise);
+  });
+  state.currentShard = null;
+}
+
+function formatVectorStoreDocument(document) {
+  return [
+    `Memory-ID: ${document.id}`,
+    `Subject: ${document.title}`,
+    `Date: ${document.createdAt}`,
+    `From: ${document.metadata.from ?? ""}`,
+    `To: ${document.metadata.to ?? ""}`,
+    `CC: ${document.metadata.cc ?? ""}`,
+    `Source: ${document.sourceName}`,
+    `Tags: ${document.tags.join(", ")}`,
+    "",
+    document.content,
+    "",
+    "\n--- END MEMORY ---\n\n"
+  ].join("\n");
+}
+
+async function createVectorStore() {
+  const json = await openaiJson("https://api.openai.com/v1/vector_stores", {
+    method: "POST",
+    body: JSON.stringify({
+      name: `Tong Guan Gmail Corpus ${new Date().toISOString()}`
+    })
+  });
+  return json.id;
+}
+
+async function uploadOpenAIFile(path, purpose) {
+  const form = new FormData();
+  form.set("purpose", purpose);
+  form.set("file", new Blob([readFileSync(path)], { type: "text/plain" }), basename(path));
+  const response = await fetch("https://api.openai.com/v1/files", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${apiKey}`
+    },
+    body: form
+  });
+  const json = await response.json();
+  if (!response.ok) {
+    throw new Error(`OpenAI file upload failed ${response.status}: ${JSON.stringify(json).slice(0, 500)}`);
+  }
+  return json.id;
+}
+
+async function attachFileToVectorStore(fileId) {
+  await openaiJson(`https://api.openai.com/v1/vector_stores/${state.vectorStoreId}/files`, {
+    method: "POST",
+    body: JSON.stringify({ file_id: fileId })
+  });
+}
+
+async function waitForVectorStoreFile(fileId) {
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    const json = await openaiJson(`https://api.openai.com/v1/vector_stores/${state.vectorStoreId}/files/${fileId}`, {
+      method: "GET"
+    });
+    if (json.status === "completed") {
+      return;
+    }
+    if (json.status === "failed" || json.status === "cancelled") {
+      throw new Error(`Vector store indexing ${json.status} for ${fileId}: ${JSON.stringify(json.last_error ?? {})}`);
+    }
+    await sleep(Math.min(10_000, 1000 + attempt * 250));
+  }
+  throw new Error(`Timed out waiting for vector store indexing: ${fileId}`);
+}
+
+async function openaiJson(url, init) {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      "content-type": "application/json",
+      ...(init.headers ?? {})
+    }
+  });
+  const json = await response.json();
+  if (!response.ok) {
+    throw new Error(`OpenAI request failed ${response.status}: ${JSON.stringify(json).slice(0, 500)}`);
+  }
+  return json;
 }
 
 function parseMessage(message, sourceName, index) {
@@ -769,6 +979,19 @@ function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
+function formatBytes(bytes) {
+  if (bytes >= 1_000_000_000) {
+    return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+  }
+  if (bytes >= 1_000_000) {
+    return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  }
+  if (bytes >= 1000) {
+    return `${(bytes / 1000).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
+
 function slugify(input) {
   return input.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "memory";
 }
@@ -781,8 +1004,9 @@ function parseArgs(argv) {
   const parsed = { ownerEmail: [] };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--local-embeddings") {
-      parsed.localEmbeddings = true;
+    if (arg === "--local-embeddings" || arg === "--vector-store") {
+      const key = arg.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+      parsed[key] = true;
       continue;
     }
     if (arg === "--owner-email") {

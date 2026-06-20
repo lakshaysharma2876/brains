@@ -133,6 +133,9 @@ export interface BrainIndex {
     chunkCount: number;
     embeddingModel: string;
     embeddingDimensions: number;
+    vectorStoreId?: string;
+    vectorStoreFileCount?: number;
+    brainIndexFileId?: string;
   };
   documents: KnowledgeDocument[];
   chunks: Required<Pick<KnowledgeChunk, "id" | "documentId" | "text" | "tokenCount" | "embedding">>[];

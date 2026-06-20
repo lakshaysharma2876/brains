@@ -3,11 +3,11 @@ import { createEmptyGraph } from "@/lib/core/brain-index";
 import { createChatResponse } from "@/lib/core/chat";
 import { calculateEmbeddingCost, calculateModelCost, EMBEDDING_PRICING, MODEL_PRICING } from "@/lib/core/cost";
 import { exportFineTuneJsonl, exportRagEvalJsonl } from "@/lib/core/export";
-import { buildSemanticGraph } from "@/lib/core/graph";
+import { activateGraphForQuery, buildSemanticGraph } from "@/lib/core/graph";
 import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
-import { generateGroundedAnswer } from "@/lib/server/openai-chat";
+import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type {
   BrainIndex,
@@ -72,6 +72,7 @@ class BrainStore {
   private indexStatus: CorpusIndexStatus;
   private styleProfile: StyleProfile | null;
   private trainingExamples: TrainingExample[];
+  private readonly vectorStoreId: string | null;
   private skills: SkillDefinition[] = parseSkillsMarkdown(`# Tong Guan Voice
 Answer in Tong Guan's style only when the real corpus index has sent-email examples. Keep factual claims grounded in retrieved memories.
 
@@ -84,7 +85,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
     this.documents = index?.documents ?? [];
     this.chunks = index?.chunks ?? [];
     this.graph = index?.graph ?? createEmptyGraph();
-    this.indexStatus = index ? "ready" : "unindexed";
+    this.vectorStoreId = index?.corpus.vectorStoreId ?? process.env.OPENAI_VECTOR_STORE_ID ?? null;
+    this.indexStatus = index || this.vectorStoreId ? "ready" : "unindexed";
     this.styleProfile = index?.styleProfile ?? null;
     this.trainingExamples = index?.trainingExamples ?? [];
   }
@@ -100,7 +102,9 @@ If the corpus has not been indexed or no strong source match exists, say that in
       model: "text-embedding-3-small",
       inputTokens: embeddingTokens
     });
-    const realEmailCorpusIndexed = this.indexStatus === "ready";
+    const realEmailCorpusIndexed = this.indexStatus === "ready" && Boolean(this.index || this.vectorStoreId);
+    const indexedDocumentCount = this.index?.corpus.documentCount ?? this.documents.length;
+    const indexedChunkCount = this.index?.corpus.chunkCount ?? this.chunks.length;
 
     return {
       graph: this.graph,
@@ -124,14 +128,14 @@ If the corpus has not been indexed or no strong source match exists, say that in
         indexedSource: realEmailCorpusIndexed ? "brain_index" : this.indexStatus === "ephemeral_import" ? "ephemeral_upload" : "none",
         messageCount: this.index?.corpus.messageCount ?? this.documents.length,
         sentMessageCount: this.index?.corpus.sentMessageCount ?? this.trainingExamples.length,
-        embeddingModel: this.index?.corpus.embeddingModel ?? null,
+        embeddingModel: this.index?.corpus.embeddingModel ?? (this.vectorStoreId ? "openai-vector-store" : null),
         nextStep: realEmailCorpusIndexed
           ? "Real corpus index loaded."
-          : "Run npm run ingest:tong-guan and provide BRAIN_INDEX_PATH or BRAIN_INDEX_URL to this deployment."
+          : "Run npm run ingest:tong-guan and provide OPENAI_BRAIN_INDEX_FILE_ID, BRAIN_INDEX_PATH, or BRAIN_INDEX_URL to this deployment."
       },
       stats: {
-        documentCount: this.documents.length,
-        chunkCount: this.chunks.length,
+        documentCount: indexedDocumentCount,
+        chunkCount: indexedChunkCount,
         edgeCount: this.graph.edges.length,
         clusterCount: this.graph.clusters.length,
         estimatedEmbeddingCostUsd: embeddingCost.modelCostUsd,
@@ -169,6 +173,33 @@ If the corpus has not been indexed or no strong source match exists, say that in
   }
 
   async query(question: string, model: ChatModel = "gpt-5.5") {
+    if (this.vectorStoreId) {
+      const vectorAnswer = await generateVectorStoreAnswer({
+        question,
+        vectorStoreId: this.vectorStoreId,
+        styleProfile: this.styleProfile,
+        skills: this.skills,
+        model
+      });
+      if (vectorAnswer) {
+        const graph =
+          this.chunks.length > 0
+            ? activateGraphForQuery(this.graph, this.chunks, question, 12)
+            : { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] };
+        return {
+          answer: vectorAnswer.answer,
+          citations: vectorAnswer.citations ?? [],
+          activatedNodeIds: graph.activeNodeIds,
+          graph,
+          cost: calculateModelCost({
+            model,
+            inputTokens: vectorAnswer.inputTokens,
+            outputTokens: vectorAnswer.outputTokens
+          })
+        };
+      }
+    }
+
     if (this.chunks.length === 0) {
       const answer =
         "The Tong Guan corpus has not been indexed yet. Run the ingestion pipeline and attach a real brain index before asking memory questions.";

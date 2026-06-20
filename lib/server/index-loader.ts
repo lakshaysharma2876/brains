@@ -21,6 +21,25 @@ export async function loadBrainIndex(): Promise<BrainIndex | null> {
     return cachedIndex;
   }
 
+  const openaiFileId = process.env.OPENAI_BRAIN_INDEX_FILE_ID;
+  if (openaiFileId) {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      throw new Error("OPENAI_API_KEY is required when OPENAI_BRAIN_INDEX_FILE_ID is set.");
+    }
+    const response = await fetch(`https://api.openai.com/v1/files/${openaiFileId}/content`, {
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${apiKey}`
+      }
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to load OPENAI_BRAIN_INDEX_FILE_ID: ${response.status}`);
+    }
+    cachedIndex = validateBrainIndex((await response.json()) as BrainIndex);
+    return cachedIndex;
+  }
+
   const indexPath = process.env.BRAIN_INDEX_PATH ? resolve(process.env.BRAIN_INDEX_PATH) : DEFAULT_INDEX_PATH;
   if (!existsSync(indexPath)) {
     cachedIndex = null;
