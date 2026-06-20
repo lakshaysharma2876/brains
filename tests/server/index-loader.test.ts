@@ -56,4 +56,20 @@ describe("brain index loader", () => {
     expect(loaded?.corpus.vectorStoreId).toBe("vs_fixture");
     expect(fetchMock).toHaveBeenCalledWith("https://api.openai.com/v1/files/file_fixture/content", expect.any(Object));
   });
+
+  it("falls back to vector-store-only mode when the optional OpenAI brain index file is not downloadable", async () => {
+    process.env.OPENAI_API_KEY = "test-key";
+    process.env.OPENAI_BRAIN_INDEX_FILE_ID = "file_not_downloadable";
+    process.env.OPENAI_VECTOR_STORE_ID = "vs_fixture";
+    delete process.env.BRAIN_INDEX_PATH;
+    delete process.env.BRAIN_INDEX_URL;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: { message: "Not allowed to download files of purpose: assistants" } }), { status: 400 }))
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(loadBrainIndex()).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledWith("Failed to load OPENAI_BRAIN_INDEX_FILE_ID: 400. Continuing with OPENAI_VECTOR_STORE_ID only.");
+  });
 });

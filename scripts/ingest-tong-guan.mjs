@@ -131,7 +131,7 @@ try {
   writeFileSync(output, JSON.stringify(index), "utf8");
   let brainIndexFileId = "";
   if (useVectorStore && args.uploadIndexFile !== "false") {
-    brainIndexFileId = await uploadOpenAIFile(output, "assistants");
+    brainIndexFileId = await uploadOpenAIFile(output, "fine-tune");
     console.log(`Uploaded brain index file: ${brainIndexFileId}`);
   }
   console.log(`Indexed ${state.messageCount.toLocaleString()} messages into ${useVectorStore ? `${state.vectorStoreFiles.length.toLocaleString()} vector-store shard files` : `${state.chunks.length.toLocaleString()} embedded chunks`}.`);
