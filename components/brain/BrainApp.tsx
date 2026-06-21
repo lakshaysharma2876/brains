@@ -200,7 +200,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }
 
   return (
-    <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_72px] overflow-hidden bg-void text-mist">
+    <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_104px] overflow-hidden bg-void text-mist">
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-white/5">
@@ -286,8 +286,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           />
           {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
           <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
-            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">green</span> / Cost:
-            <span className="text-amber"> 30% markup</span>
+            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">spectrum</span> / Cost:
+            <span className="text-amber"> estimated</span>
           </div>
         </section>
         <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
@@ -415,7 +415,7 @@ function InsightPanel({ mode, state, latestCost }: { mode: Exclude<ViewMode, "gr
       <div className="border-b border-line px-4 py-3">
         <div className="text-sm font-semibold text-mist">{mode === "datasets" ? "Datasets" : "Cost"}</div>
         <div className="text-xs text-muted">
-          {mode === "datasets" ? "Real source files, visual sample, and cluster labels." : "Actual model usage plus 30% customer markup."}
+          {mode === "datasets" ? "Real source files, visual sample, and cluster labels." : "Estimated query usage and model pricing."}
         </div>
       </div>
       <div className="thin-scrollbar max-h-[520px] overflow-auto p-4">
@@ -474,13 +474,13 @@ function CostView({ state, latestCost }: { state: BrainState | null; latestCost?
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <Metric label="Latest customer cost" value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"} />
-        <Metric label="Latest model cost" value={latestCost ? `$${latestCost.modelCostUsd.toFixed(5)}` : "$0.00000"} />
+        <Metric label="Latest estimate" value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"} />
+        <Metric label="Model" value={latestCost?.model ?? "Waiting"} />
         <Metric label="Input tokens" value={latestCost ? latestCost.inputTokens.toLocaleString() : "0"} />
         <Metric label="Output tokens" value={latestCost ? latestCost.outputTokens.toLocaleString() : "0"} />
       </div>
       <div className="rounded-md border border-amber/20 bg-amber/[0.09] p-3 text-xs leading-5 text-mist">
-        Customer-facing query cost is calculated from actual model token usage, then multiplied by 1.30 for the 30% Misty markup.
+        Query estimates are calculated from the token usage returned by the selected AI model.
       </div>
       <section>
         <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Model pricing</div>
