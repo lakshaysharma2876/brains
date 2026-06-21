@@ -1,13 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { BrainCircuit, Database, Download, Network, Settings, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { BrainCircuit, Check, Database, Download, Network, Settings, Share2, Sparkles } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
 import { SourceRail } from "./SourceRail";
 import { StatusBar } from "./StatusBar";
+import type { ChatModel } from "@/lib/core/cost";
+import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
@@ -15,27 +17,56 @@ const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.
   loading: () => <div className="flex h-full items-center justify-center text-sm text-muted">Initializing graph renderer...</div>
 });
 
+const CHAT_MODELS: ChatModel[] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
+const CLIENT_PATH = "/client/tong";
+
+type AppMode = "admin" | "client";
+type ViewMode = "graph" | "datasets" | "cost";
+
 const initialMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "assistant",
     content:
-      "No Tong Guan corpus index is loaded yet. I will not answer memory questions until a real brain index is connected."
+      "Loading Tong Guan's private email memory. Once the corpus state is online, ask about projects, Do What U Luv, operations, people, finance, or decisions from the archive."
   }
 ];
 
-export function BrainApp() {
+export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [state, setState] = useState<BrainState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [nodeDetail, setNodeDetail] = useState<NodeDetail | null>(null);
   const [activeNodeIds, setActiveNodeIds] = useState<string[]>([]);
   const [skillPanelOpen, setSkillPanelOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [viewMode, setViewMode] = useState<ViewMode>("graph");
+  const [clusterFilter, setClusterFilter] = useState("all");
+  const [queryPending, setQueryPending] = useState(false);
+  const [importPending, setImportPending] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<ChatModel>("gpt-5.5");
+  const [shareCopied, setShareCopied] = useState(false);
+  const clientMode = mode === "client";
+  const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
 
   useEffect(() => {
     void refreshState();
   }, []);
+
+  useEffect(() => {
+    if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
+      return;
+    }
+    setMessages([welcomeMessage]);
+  }, [messages, state, welcomeMessage]);
+
+  useEffect(() => {
+    if (!state || clusterFilter === "all") {
+      return;
+    }
+    if (!state.graph.clusters.some((cluster) => cluster.id === clusterFilter)) {
+      setClusterFilter("all");
+    }
+  }, [clusterFilter, state]);
 
   const latestCost = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -46,8 +77,14 @@ export function BrainApp() {
     return undefined;
   }, [messages]);
 
+  const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
+  const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
+
   async function refreshState() {
     const response = await fetch("/api/brain/state", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`Failed to load brain state: ${response.status}`);
+    }
     setState((await response.json()) as BrainState);
   }
 
@@ -57,29 +94,49 @@ export function BrainApp() {
       role: "user",
       content: question
     };
+    const previewNodeIds = pickPreviewNodeIds(question, state?.graph ?? null, clusterFilter);
     setMessages((current) => [...current, userMessage]);
+    setActiveNodeIds(previewNodeIds);
+    setQueryPending(true);
 
-    const response = await fetch("/api/brain/query", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question, model: "gpt-5.5" })
-    });
-    const json = (await response.json()) as QueryResponse;
-    setActiveNodeIds(json.activatedNodeIds);
-    setState((current) => (current ? { ...current, graph: json.graph } : current));
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: json.answer,
-        citations: json.citations,
-        cost: json.cost
+    try {
+      const response = await fetch("/api/brain/query", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ question, model: selectedModel })
+      });
+      if (!response.ok) {
+        throw new Error(`Query failed: ${response.status}`);
       }
-    ]);
+      const json = (await response.json()) as QueryResponse;
+      setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
+      setState((current) => (current ? { ...current, graph: json.graph } : current));
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: json.answer,
+          citations: json.citations,
+          cost: json.cost
+        }
+      ]);
 
-    if (json.activatedNodeIds[0]) {
-      await handleSelectNode(json.activatedNodeIds[0]);
+      const firstNodeId = json.activatedNodeIds[0] ?? previewNodeIds[0];
+      if (firstNodeId) {
+        await handleSelectNode(firstNodeId);
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: `I could not complete that request. ${error instanceof Error ? error.message : "Unknown error"}`
+        }
+      ]);
+    } finally {
+      setQueryPending(false);
     }
   }
 
@@ -88,26 +145,41 @@ export function BrainApp() {
     const response = await fetch(`/api/brain/node/${encodeURIComponent(nodeId)}`, { cache: "no-store" });
     if (response.ok) {
       setNodeDetail((await response.json()) as NodeDetail);
+    } else {
+      setNodeDetail(null);
     }
   }
 
+  async function handleNewChat() {
+    setMessages([welcomeMessage]);
+    setSelectedNodeId(null);
+    setNodeDetail(null);
+    setActiveNodeIds([]);
+    await refreshState();
+  }
+
   async function handleImport(file: File) {
-    const content = await file.text();
-    const response = await fetch("/api/brain/import", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: file.name, content: content.slice(0, 1_000_000) })
-    });
-    const json = (await response.json()) as { state: BrainState };
-    setState(json.state);
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: `Imported ${file.name} into a temporary in-memory index. Run the offline Tong Guan ingestion job for the real email corpus.`
-      }
-    ]);
+    setImportPending(true);
+    try {
+      const content = await file.text();
+      const response = await fetch("/api/brain/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: file.name, content: content.slice(0, 1_000_000) })
+      });
+      const json = (await response.json()) as { state: BrainState };
+      setState(json.state);
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: `Imported ${file.name} into a temporary in-memory index. Run the offline ingestion job for durable corpus updates.`
+        }
+      ]);
+    } finally {
+      setImportPending(false);
+    }
   }
 
   async function handleSkillsUpdate(markdown: string) {
@@ -120,6 +192,13 @@ export function BrainApp() {
     setState((current) => (current ? { ...current, skills: json.skills } : current));
   }
 
+  async function handleCopyClientLink() {
+    const url = `${window.location.origin}${CLIENT_PATH}`;
+    await navigator.clipboard.writeText(url);
+    setShareCopied(true);
+    window.setTimeout(() => setShareCopied(false), 1800);
+  }
+
   return (
     <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_72px] overflow-hidden bg-void text-mist">
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
@@ -128,49 +207,68 @@ export function BrainApp() {
             <BrainCircuit className="h-5 w-5 text-bio" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">Second Brain</div>
-            <div className="hidden truncate text-[11px] text-muted sm:block">Misty Interactive Studios Inc / Tong Dats</div>
+            <div className="truncate text-sm font-semibold">{clientMode ? "Tong Guan AI" : "Second Brain"}</div>
+            <div className="hidden truncate text-[11px] text-muted sm:block">
+              {clientMode ? "Private team chatbot / Tong Dats" : "Misty Interactive Studios Inc / Tong Dats"}
+            </div>
           </div>
         </div>
         <nav className="hidden items-center gap-1 text-xs text-muted md:flex">
-          <TopNavItem active icon={<Network className="h-4 w-4" />} label="Graph" />
-          <TopNavItem icon={<Database className="h-4 w-4" />} label="Datasets" />
-          <TopNavItem icon={<Sparkles className="h-4 w-4" />} label="Cost" />
-          <button
-            className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
-            onClick={() => setSkillPanelOpen(true)}
-          >
-            <Settings className="h-4 w-4" />
-            Skills
-          </button>
+          <TopNavItem active={viewMode === "graph"} icon={<Network className="h-4 w-4" />} label="Graph" onClick={() => setViewMode("graph")} />
+          <TopNavItem active={viewMode === "datasets"} icon={<Database className="h-4 w-4" />} label="Datasets" onClick={() => setViewMode("datasets")} />
+          <TopNavItem active={viewMode === "cost"} icon={<Sparkles className="h-4 w-4" />} label="Cost" onClick={() => setViewMode("cost")} />
+          {clientMode ? null : (
+            <button
+              className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
+              onClick={() => setSkillPanelOpen(true)}
+            >
+              <Settings className="h-4 w-4" />
+              Skills
+            </button>
+          )}
         </nav>
         <div className="flex shrink-0 items-center gap-2">
-          <select className="h-8 w-[106px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none">
-            <option>gpt-5.5</option>
-            <option>gpt-5.4</option>
-            <option>gpt-5.4 mini</option>
-          </select>
-          <a
-            href="/api/brain/export?format=rag"
-            className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-cyan/40 sm:flex"
+          <button
+            className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-bio/40 lg:flex"
+            onClick={() => void handleCopyClientLink()}
+            type="button"
           >
-            <Download className="h-4 w-4" />
-            Export
-          </a>
+            {shareCopied ? <Check className="h-4 w-4 text-bio" /> : <Share2 className="h-4 w-4" />}
+            {shareCopied ? "Copied" : "Client link"}
+          </button>
+          <select
+            className="h-8 w-[116px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none"
+            value={selectedModel}
+            onChange={(event) => setSelectedModel(event.target.value as ChatModel)}
+          >
+            {CHAT_MODELS.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          {clientMode ? null : (
+            <a
+              href="/api/brain/export?format=rag"
+              className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-cyan/40 sm:flex"
+            >
+              <Download className="h-4 w-4" />
+              Export
+            </a>
+          )}
         </div>
       </header>
 
       <section className="brain-workspace min-h-0">
-        <SourceRail state={state} onImport={(file) => startTransition(() => void handleImport(file))} pending={isPending} />
+        <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
         <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
-          <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
-            <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
-              {state
-                ? `${state.stats.visualNodeCount.toLocaleString()} visual nodes / ${state.stats.chunkCount.toLocaleString()} embedded chunks`
-                : "Loading graph"}
-            </div>
-            <button className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-mist backdrop-blur-xl">3D</button>
-          </div>
+          <GraphChrome
+            state={state}
+            clusterFilter={clusterFilter}
+            onClusterFilter={setClusterFilter}
+            viewMode={viewMode}
+            processing={queryPending}
+          />
           {state && state.stats.chunkCount === 0 ? (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
               <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
@@ -180,44 +278,333 @@ export function BrainApp() {
             </div>
           ) : null}
           <BrainGraph
-            graph={state?.graph ?? null}
-            activeNodeIds={activeNodeIds}
+            graph={visibleGraph}
+            activeNodeIds={visibleActiveNodeIds}
             selectedNodeId={selectedNodeId}
+            processing={queryPending}
             onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
           />
+          {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
           <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
             Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">green</span> / Cost:
             <span className="text-amber"> 30% markup</span>
           </div>
         </section>
         <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
-          <ChatPanel messages={messages} pending={isPending} onSubmit={(question) => startTransition(() => void handleQuery(question))} />
-          <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} />
+          <ChatPanel messages={messages} pending={queryPending} onSubmit={(question) => void handleQuery(question)} onNewChat={() => void handleNewChat()} />
+          <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />
         </aside>
       </section>
 
-      <StatusBar state={state} latestCost={latestCost} />
+      <StatusBar state={state} latestCost={latestCost} model={selectedModel} />
       {skillPanelOpen ? (
         <SkillManager
           skills={state?.skills ?? []}
           onClose={() => setSkillPanelOpen(false)}
-          onSave={(markdown) => startTransition(() => void handleSkillsUpdate(markdown))}
+          onSave={(markdown) => void handleSkillsUpdate(markdown)}
         />
       ) : null}
     </main>
   );
 }
 
-function TopNavItem({ icon, label, active = false }: { icon: React.ReactNode; label: string; active?: boolean }) {
+function TopNavItem({
+  icon,
+  label,
+  active,
+  onClick
+}: {
+  icon: React.ReactNode;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       className={[
         "flex h-9 items-center gap-2 border-b px-3",
         active ? "border-bio text-mist" : "border-transparent hover:border-white/20 hover:text-mist"
       ].join(" ")}
+      onClick={onClick}
+      type="button"
     >
       {icon}
       {label}
     </button>
   );
+}
+
+function GraphChrome({
+  state,
+  clusterFilter,
+  onClusterFilter,
+  viewMode,
+  processing
+}: {
+  state: BrainState | null;
+  clusterFilter: string;
+  onClusterFilter: (clusterId: string) => void;
+  viewMode: ViewMode;
+  processing: boolean;
+}) {
+  const clusters = state?.graph.clusters ?? [];
+  return (
+    <div className="absolute left-4 right-4 top-4 z-10 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
+          {state
+            ? `${state.stats.visualNodeCount.toLocaleString()} visual nodes / ${state.stats.chunkCount.toLocaleString()} embedded chunks`
+            : "Loading graph"}
+        </div>
+        <button className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-mist backdrop-blur-xl" type="button">
+          3D
+        </button>
+        <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
+          {processing ? <span className="text-bio">Retrieving memories...</span> : viewModeLabel(viewMode)}
+        </div>
+      </div>
+      <div className="thin-scrollbar flex max-w-full gap-2 overflow-x-auto rounded-md border border-line bg-black/55 p-1 backdrop-blur-xl">
+        <FilterChip active={clusterFilter === "all"} label="All clusters" count={state?.stats.clusterCount ?? 0} onClick={() => onClusterFilter("all")} />
+        {clusters.map((cluster) => (
+          <FilterChip
+            key={cluster.id}
+            active={clusterFilter === cluster.id}
+            label={cluster.label}
+            count={cluster.nodeIds.length}
+            color={cluster.color}
+            onClick={() => onClusterFilter(cluster.id)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FilterChip({
+  active,
+  label,
+  count,
+  color,
+  onClick
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  color?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={[
+        "flex h-8 shrink-0 items-center gap-2 rounded px-2.5 text-xs",
+        active ? "bg-white/[0.1] text-mist" : "text-muted hover:bg-white/[0.05] hover:text-mist"
+      ].join(" ")}
+      onClick={onClick}
+      type="button"
+    >
+      <span className="h-2 w-2 rounded-full" style={{ background: color ?? "#72ff6a" }} />
+      <span>{label}</span>
+      <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">{count.toLocaleString()}</span>
+    </button>
+  );
+}
+
+function InsightPanel({ mode, state, latestCost }: { mode: Exclude<ViewMode, "graph">; state: BrainState | null; latestCost?: ChatMessage["cost"] }) {
+  return (
+    <div className="absolute left-4 top-[112px] z-20 max-h-[calc(100%-150px)] w-[min(520px,calc(100%-32px))] overflow-hidden rounded-md border border-line bg-panel/98 shadow-glow backdrop-blur-xl">
+      <div className="border-b border-line px-4 py-3">
+        <div className="text-sm font-semibold text-mist">{mode === "datasets" ? "Datasets" : "Cost"}</div>
+        <div className="text-xs text-muted">
+          {mode === "datasets" ? "Real source files, visual sample, and cluster labels." : "Actual model usage plus 30% customer markup."}
+        </div>
+      </div>
+      <div className="thin-scrollbar max-h-[520px] overflow-auto p-4">
+        {mode === "datasets" ? <DatasetsView state={state} /> : <CostView state={state} latestCost={latestCost} />}
+      </div>
+    </div>
+  );
+}
+
+function DatasetsView({ state }: { state: BrainState | null }) {
+  if (!state) {
+    return <div className="text-sm text-muted">Loading corpus metadata...</div>;
+  }
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <Metric label="Messages" value={state.corpus.messageCount.toLocaleString()} />
+        <Metric label="Sent examples" value={state.corpus.sentMessageCount.toLocaleString()} />
+        <Metric label="Embedded chunks" value={state.stats.chunkCount.toLocaleString()} />
+        <Metric label="Visual nodes" value={state.stats.visualNodeCount.toLocaleString()} />
+      </div>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Clusters</div>
+        <div className="grid gap-2">
+          {state.graph.clusters.map((cluster) => (
+            <div key={cluster.id} className="flex items-center justify-between rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: cluster.color }} />
+                <span className="truncate text-mist">{cluster.label}</span>
+              </div>
+              <span className="text-muted">{cluster.nodeIds.length.toLocaleString()} nodes</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Source files</div>
+        <div className="space-y-2">
+          {state.sources.map((source) => (
+            <div key={source.name} className="rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="flex items-center justify-between gap-3 text-mist">
+                <span>{source.name}</span>
+                <span className="text-muted">{formatBytes(source.bytes)}</span>
+              </div>
+              <div className="mt-1 line-clamp-2 text-muted">{source.path}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CostView({ state, latestCost }: { state: BrainState | null; latestCost?: ChatMessage["cost"] }) {
+  const pricing = readChatPricing(state);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <Metric label="Latest customer cost" value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"} />
+        <Metric label="Latest model cost" value={latestCost ? `$${latestCost.modelCostUsd.toFixed(5)}` : "$0.00000"} />
+        <Metric label="Input tokens" value={latestCost ? latestCost.inputTokens.toLocaleString() : "0"} />
+        <Metric label="Output tokens" value={latestCost ? latestCost.outputTokens.toLocaleString() : "0"} />
+      </div>
+      <div className="rounded-md border border-amber/20 bg-amber/[0.09] p-3 text-xs leading-5 text-mist">
+        Customer-facing query cost is calculated from actual model token usage, then multiplied by 1.30 for the 30% Misty markup.
+      </div>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Model pricing</div>
+        <div className="space-y-2">
+          {pricing.map(([model, price]) => (
+            <div key={model} className="rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="font-medium text-mist">{model}</div>
+              <div className="mt-1 grid grid-cols-2 gap-2 text-muted">
+                <span>Input: ${price.inputPerMillion}/1M</span>
+                <span>Output: ${price.outputPerMillion}/1M</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-line bg-black/35 p-3">
+      <div className="text-[10px] uppercase tracking-[0.08em] text-muted">{label}</div>
+      <div className="mt-1 truncate text-sm font-semibold text-mist">{value}</div>
+    </div>
+  );
+}
+
+function createWelcomeMessage(state: BrainState, clientMode: boolean): ChatMessage {
+  return {
+    id: "welcome",
+    role: "assistant",
+    content: state.corpus.realEmailCorpusIndexed
+      ? clientMode
+        ? `Tong Guan's private AI memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask a question and the graph will highlight the memories being used.`
+        : `Tong Dats memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask about decisions, projects, Do What U Luv, people, operations, finance, travel, or legal context.`
+      : "No Tong Guan corpus index is loaded yet. I will not answer memory questions until a real brain index is connected."
+  };
+}
+
+function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: string): SemanticGraph | ActivatedGraph | null {
+  if (!graph || clusterId === "all") {
+    return graph;
+  }
+  const nodes = graph.nodes.filter((node) => node.clusterId === clusterId);
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const queryNode = hasQueryNode(graph) ? graph.queryNode : undefined;
+  const edges = graph.edges.filter((edge) => {
+    const sourceVisible = nodeIds.has(edge.source) || edge.source === queryNode?.id;
+    const targetVisible = nodeIds.has(edge.target) || edge.target === queryNode?.id;
+    return sourceVisible && targetVisible;
+  });
+  const clusters = graph.clusters.filter((cluster) => cluster.id === clusterId);
+  if (hasQueryNode(graph)) {
+    return {
+      ...graph,
+      nodes,
+      edges,
+      clusters,
+      activeNodeIds: graph.activeNodeIds.filter((nodeId) => nodeIds.has(nodeId))
+    };
+  }
+  return { ...graph, nodes, edges, clusters };
+}
+
+function filterActiveNodeIds(activeNodeIds: string[], graph: SemanticGraph | ActivatedGraph | null): string[] {
+  if (!graph) {
+    return activeNodeIds;
+  }
+  const visibleIds = new Set(graph.nodes.map((node) => node.id));
+  return activeNodeIds.filter((nodeId) => visibleIds.has(nodeId));
+}
+
+function pickPreviewNodeIds(question: string, graph: SemanticGraph | ActivatedGraph | null, clusterFilter: string): string[] {
+  if (!graph) {
+    return [];
+  }
+  const tokens = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2);
+  const nodes = graph.nodes.filter((node) => clusterFilter === "all" || node.clusterId === clusterFilter);
+  const scored = nodes
+    .map((node) => {
+      const haystack = `${node.label} ${node.clusterId} ${node.sourceName ?? ""} ${String(node.metadata.text ?? "")} ${String(node.metadata.tags ?? "")}`.toLowerCase();
+      const lexicalScore = tokens.reduce((score, token) => score + (haystack.includes(token) ? 1 : 0), 0);
+      return { node, score: lexicalScore * 1000 + node.importance };
+    })
+    .sort((left, right) => right.score - left.score);
+  return scored.slice(0, 18).map(({ node }) => node.id);
+}
+
+function hasQueryNode(graph: SemanticGraph | ActivatedGraph): graph is ActivatedGraph {
+  return "queryNode" in graph && Boolean(graph.queryNode);
+}
+
+function viewModeLabel(mode: ViewMode): string {
+  if (mode === "datasets") {
+    return "Dataset view";
+  }
+  if (mode === "cost") {
+    return "Cost view";
+  }
+  return "Graph view";
+}
+
+function readChatPricing(state: BrainState | null): Array<[string, { inputPerMillion: number; outputPerMillion: number }]> {
+  const chat = state?.pricing && typeof state.pricing === "object" ? (state.pricing as { chat?: unknown }).chat : undefined;
+  if (!chat || typeof chat !== "object") {
+    return [];
+  }
+  return Object.entries(chat as Record<string, { inputPerMillion?: number; outputPerMillion?: number }>)
+    .filter((entry): entry is [string, { inputPerMillion: number; outputPerMillion: number }] => {
+      const price = entry[1];
+      return typeof price.inputPerMillion === "number" && typeof price.outputPerMillion === "number";
+    });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) {
+    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  }
+  if (bytes >= 1_000_000) {
+    return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  }
+  return `${bytes} B`;
 }

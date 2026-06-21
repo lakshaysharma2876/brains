@@ -11,6 +11,7 @@ interface BrainGraphProps {
   graph: SemanticGraph | ActivatedGraph | null;
   activeNodeIds: string[];
   selectedNodeId: string | null;
+  processing?: boolean;
   onSelectNode: (nodeId: string) => void;
 }
 
@@ -38,12 +39,12 @@ export function BrainGraph(props: BrainGraphProps) {
   );
 }
 
-const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNodeId, onSelectNode }: BrainGraphProps & { graph: SemanticGraph | ActivatedGraph }) {
+const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNodeId, processing, onSelectNode }: BrainGraphProps & { graph: SemanticGraph | ActivatedGraph }) {
   const group = useRef<THREE.Group>(null);
   const activeSet = useMemo(() => new Set(activeNodeIds), [activeNodeIds]);
-  const particleGeometry = useMemo(() => createParticleGeometry(graph), [graph]);
+  const particleGeometry = useMemo(() => createParticleGeometry(graph, activeSet), [graph, activeSet]);
   const edgeGeometry = useMemo(() => createEdgeGeometry(graph, false), [graph]);
-  const activeEdgeGeometry = useMemo(() => createEdgeGeometry(graph, true), [graph]);
+  const activeEdgeGeometry = useMemo(() => createEdgeGeometry(graph, true, activeSet), [graph, activeSet]);
   const activeMaterial = useRef<THREE.LineBasicMaterial>(null);
 
   useFrame(({ clock }) => {
@@ -52,7 +53,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
       group.current.rotation.x = Math.cos(clock.elapsedTime * 0.05) * 0.025;
     }
     if (activeMaterial.current) {
-      activeMaterial.current.opacity = 0.38 + Math.sin(clock.elapsedTime * 4) * 0.16;
+      activeMaterial.current.opacity = (processing ? 0.48 : 0.38) + Math.sin(clock.elapsedTime * (processing ? 7 : 4)) * 0.16;
     }
   });
 
@@ -88,6 +89,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
           node={node}
           selected={node.id === selectedNodeId}
           active={activeSet.has(node.id) || Boolean(node.activation)}
+          processing={processing && activeSet.has(node.id)}
           onSelect={() => onSelectNode(node.id)}
         />
       ))}
@@ -96,32 +98,64 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
   );
 });
 
-function NodeSphere({ node, selected, active, onSelect }: { node: GraphNode; selected: boolean; active: boolean; onSelect: () => void }) {
+function NodeSphere({
+  node,
+  selected,
+  active,
+  processing,
+  onSelect
+}: {
+  node: GraphNode;
+  selected: boolean;
+  active: boolean;
+  processing?: boolean;
+  onSelect: () => void;
+}) {
   const mesh = useRef<THREE.Mesh>(null);
   const color = active ? "#72ff6a" : selected ? "#33f5ff" : node.color;
 
   useFrame(({ clock }) => {
     if (mesh.current) {
-      const pulse = active ? 1 + Math.sin(clock.elapsedTime * 5 + node.importance) * 0.18 : 1;
+      const pulse = active ? 1 + Math.sin(clock.elapsedTime * (processing ? 8 : 5) + node.importance) * (processing ? 0.28 : 0.18) : 1;
       mesh.current.scale.setScalar(pulse);
     }
   });
 
   return (
-    <mesh ref={mesh} position={[node.x, node.y, node.z]} onClick={(event) => (event.stopPropagation(), onSelect())}>
+    <mesh
+      ref={mesh}
+      position={[node.x, node.y, node.z]}
+      onClick={(event) => (event.stopPropagation(), onSelect())}
+      onPointerOver={() => {
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = "";
+      }}
+    >
       <sphereGeometry args={[Math.max(0.12, node.size * (active ? 0.34 : 0.22)), 16, 16]} />
       <meshStandardMaterial
         color={color}
         emissive={color}
-        emissiveIntensity={active || selected ? 1.6 : 0.28}
+        emissiveIntensity={processing ? 2.3 : active || selected ? 1.6 : 0.28}
         roughness={0.35}
         metalness={0.08}
       />
+      {active || selected ? (
+        <Html
+          position={[0, Math.max(0.5, node.size * 0.48), 0]}
+          center
+          distanceFactor={18}
+          className="pointer-events-none max-w-[160px] select-none rounded border border-white/10 bg-black/65 px-2 py-1 text-center text-[9px] leading-tight text-mist backdrop-blur-md"
+        >
+          {node.label}
+        </Html>
+      ) : null}
     </mesh>
   );
 }
 
-function createParticleGeometry(graph: SemanticGraph | ActivatedGraph): THREE.BufferGeometry {
+function createParticleGeometry(graph: SemanticGraph | ActivatedGraph, activeSet: Set<string>): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   const color = new THREE.Color();
@@ -143,10 +177,10 @@ function createParticleGeometry(graph: SemanticGraph | ActivatedGraph): THREE.Bu
       const angle = ((hash % 360) / 360) * Math.PI * 2;
       const vertical = (((hash >>> 14) % 1000) / 1000 - 0.5) * 7.2;
       const activation = anchor.activation ?? 0;
-      const active = activation > 0.68;
+      const active = activation > 0.68 || activeSet.has(anchor.id);
 
       positions.push(anchor.x + Math.cos(angle) * radius, anchor.y + vertical, anchor.z + Math.sin(angle) * radius);
-      color.set(active ? (activation > 0.82 ? "#72ff6a" : "#33f5ff") : "#d7dee0");
+      color.set(active ? (activation > 0.82 || activeSet.has(anchor.id) ? "#72ff6a" : "#33f5ff") : "#d7dee0");
       const intensity = active ? 0.95 : 0.34 + ((hash >>> 8) % 100) / 180;
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }
@@ -158,7 +192,7 @@ function createParticleGeometry(graph: SemanticGraph | ActivatedGraph): THREE.Bu
   return geometry;
 }
 
-function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: boolean): THREE.BufferGeometry {
+function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: boolean, activeSet = new Set<string>()): THREE.BufferGeometry {
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   if ("queryNode" in graph && graph.queryNode) {
     nodeById.set(graph.queryNode.id, graph.queryNode);
@@ -166,7 +200,7 @@ function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: b
   const positions: number[] = [];
 
   for (const edge of graph.edges) {
-    const isActive = edge.type === "query";
+    const isActive = edge.type === "query" || (activeSet.has(edge.source) && activeSet.has(edge.target));
     if (activeOnly !== isActive) {
       continue;
     }

@@ -1,12 +1,32 @@
 "use client";
 
-import { ChangeEvent, useMemo, useRef } from "react";
+import { ChangeEvent, useMemo, useRef, useState } from "react";
 import { FileArchive, FileText, Inbox, Plus, Search, Tags, Upload } from "lucide-react";
 import type { BrainState } from "./types";
 
-export function SourceRail({ state, onImport, pending }: { state: BrainState | null; onImport: (file: File) => void; pending: boolean }) {
+export function SourceRail({
+  state,
+  onImport,
+  pending,
+  readOnly = false
+}: {
+  state: BrainState | null;
+  onImport: (file: File) => void;
+  pending: boolean;
+  readOnly?: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const tagCounts = useMemo(() => countTags(state), [state]);
+  const sources = useMemo(
+    () => (state?.sources ?? []).filter((source) => matchesQuery(`${source.name} ${source.note} ${source.path}`, query)),
+    [query, state?.sources]
+  );
+  const documents = useMemo(
+    () => (state?.documents ?? []).filter((document) => matchesQuery(`${document.title} ${document.sourceName} ${document.tags.join(" ")}`, query)),
+    [query, state?.documents]
+  );
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -22,36 +42,55 @@ export function SourceRail({ state, onImport, pending }: { state: BrainState | n
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <span className="text-[11px] font-medium uppercase text-muted">Sources</span>
           <div className="flex gap-2">
-            <button className="text-muted hover:text-mist" onClick={() => inputRef.current?.click()} aria-label="Add source">
-              <Plus className="h-4 w-4" />
-            </button>
-            <button className="text-muted hover:text-mist" aria-label="Search sources">
+            {readOnly ? null : (
+              <button className="text-muted hover:text-mist" onClick={() => inputRef.current?.click()} aria-label="Add source">
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
+            <button className="text-muted hover:text-mist" aria-label="Search sources" onClick={() => setSearchOpen((current) => !current)}>
               <Search className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <button
-          className="mx-4 mt-4 flex min-h-24 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] px-3 text-center text-xs text-muted hover:border-cyan/50 hover:text-mist"
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload className="h-5 w-5" />
-          <span>{pending ? "Indexing import..." : "Drop or import .mbox, .zip, .pdf, .docx, .txt, images"}</span>
-        </button>
+        {searchOpen ? (
+          <div className="border-b border-line p-3">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search sources, titles, tags..."
+              className="h-9 w-full rounded-md border border-line bg-black/30 px-3 text-xs text-mist outline-none focus:border-cyan/50"
+            />
+          </div>
+        ) : null}
+
+        {readOnly ? (
+          <div className="mx-4 mt-4 rounded-md border border-line bg-white/[0.03] px-3 py-4 text-xs leading-5 text-muted">
+            Tong and team can query the private indexed archive. New uploads are handled by Misty outside this shared client view.
+          </div>
+        ) : (
+          <button
+            className="mx-4 mt-4 flex min-h-24 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] px-3 text-center text-xs text-muted hover:border-cyan/50 hover:text-mist"
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload className="h-5 w-5" />
+            <span>{pending ? "Indexing import..." : "Drop or import .mbox, .zip, .pdf, .docx, .txt, images"}</span>
+          </button>
+        )}
         <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto px-3 py-4">
-          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Guan Gmail Export" count={state?.sources.length ?? 0} active>
-            {(state?.sources ?? []).map((source) => (
+          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Guan Gmail Export" count={sources.length} active>
+            {sources.map((source) => (
               <SourceRow key={source.name} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
             ))}
           </SourceGroup>
 
-          <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={state?.documents.length ?? 0}>
-            {(state?.documents ?? []).slice(0, 8).map((document) => (
+          <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={documents.length}>
+            {documents.slice(0, 10).map((document) => (
               <SourceRow key={document.id} icon={<FileText className="h-4 w-4" />} label={document.title} meta={document.sourceType} />
             ))}
-            {state && state.documents.length === 0 ? <EmptyRow label="No corpus index loaded" /> : null}
+            {state && documents.length === 0 ? <EmptyRow label={query ? "No matching indexed documents" : "No corpus index loaded"} /> : null}
           </SourceGroup>
 
           <div className="mt-5 border-t border-line pt-4">
@@ -135,6 +174,10 @@ function countTags(state: BrainState | null): Array<[string, number]> {
     }
   }
   return Array.from(counts.entries()).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
+}
+
+function matchesQuery(value: string, query: string): boolean {
+  return !query.trim() || value.toLowerCase().includes(query.trim().toLowerCase());
 }
 
 function formatBytes(bytes: number): string {

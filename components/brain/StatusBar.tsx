@@ -4,7 +4,7 @@ import { Activity, CircleDollarSign, Database, GitBranch, Zap } from "lucide-rea
 import type { CostEstimate } from "@/lib/core/types";
 import type { BrainState } from "./types";
 
-export function StatusBar({ state, latestCost }: { state: BrainState | null; latestCost?: CostEstimate }) {
+export function StatusBar({ state, latestCost, model }: { state: BrainState | null; latestCost?: CostEstimate; model: string }) {
   return (
     <footer className="grid grid-cols-2 gap-0 border-t border-line bg-black/85 text-xs text-muted md:grid-cols-5">
       <StatusCell
@@ -28,7 +28,7 @@ export function StatusBar({ state, latestCost }: { state: BrainState | null; lat
       <StatusCell
         icon={<Zap className="h-4 w-4 text-amber" />}
         label="Model"
-        value="gpt-5.5"
+        value={model}
         detail="Frontier default / local fallback"
       />
       <StatusCell
