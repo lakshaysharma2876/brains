@@ -27,7 +27,7 @@ test("renders a nonblank graph and activates nodes from an imported source", asy
   await expect(page.getByText("Estimated total").last()).toBeVisible();
 });
 
-test("client share view exposes chat, sources, datasets, cost, filters, and new chat", async ({ page }, testInfo) => {
+test("client share view exposes chat, sources, datasets, filters, and new chat without cost UI", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Top navigation controls are desktop-only in this layout.");
   await page.goto("/client/tong");
 
@@ -35,16 +35,16 @@ test("client share view exposes chat, sources, datasets, cost, filters, and new 
   await expect(page.getByText("Tong Guan Gmail Export").first()).toBeVisible();
   await expect(page.getByPlaceholder("Ask about indexed email memory...")).toBeVisible();
   await expect(page.getByRole("button", { name: /All clusters/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cost" })).toHaveCount(0);
+  await expect(page.getByText("Estimated total")).toHaveCount(0);
+  await expect(page.getByText(/Drop or import/i)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Datasets" }).click();
   await expect(page.getByText("Real source files, visual sample, and cluster labels.")).toBeVisible();
   await expect(page.getByText("Embedded chunks", { exact: true })).toBeVisible();
-
-  await page.getByRole("button", { name: "Cost" }).click();
-  await expect(page.getByText("Estimated query usage and model pricing.")).toBeVisible();
-  await expect(page.getByText("Latest estimate")).toBeVisible();
   await expect(page.getByText(/markup/i)).toHaveCount(0);
   await expect(page.getByText(/30%/)).toHaveCount(0);
+  await expect(page.getByText(/Cost:/)).toHaveCount(0);
   await expect(page.getByText("Want to train your own Second Brain?")).toBeVisible();
 
   await page.getByRole("button", { name: "Graph" }).click();
@@ -57,6 +57,47 @@ test("client share view exposes chat, sources, datasets, cost, filters, and new 
   await page.getByPlaceholder("Ask about indexed email memory...").fill("What is Do What U Luv?");
   await page.getByRole("button", { name: "New" }).click();
   await expect(page.getByPlaceholder("Ask about indexed email memory...")).toHaveValue("");
+});
+
+test("buy page shows packages and prepares an intake request", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Landing page smoke test only needs one viewport.");
+  await page.goto("/buy");
+
+  await expect(page.getByRole("heading", { name: /Train a private AI brain/i })).toBeVisible();
+  await expect(page.getByText("Packages by data size")).toBeVisible();
+  await expect(page.getByText("Growth Brain")).toBeVisible();
+
+  await page.getByLabel("Your name").fill("Test Client");
+  await page.getByLabel("Email").fill("client@example.com");
+  await page.getByLabel("What should the brain learn?").fill("Gmail and Outlook archive for a private team brain.");
+  await page.getByRole("button", { name: "Send request" }).click();
+
+  await expect(page.getByText("Request prepared")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open email draft" })).toHaveAttribute("href", /mailto:krishna@themisty\.com/);
+});
+
+test("admin portal lists Tong and prepares pipeline command", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Admin portal smoke test only needs one viewport.");
+  await page.goto("/admin");
+
+  await expect(page.getByText("Misty Second Brain Admin")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tong Guan" })).toBeVisible();
+  await expect(page.getByText("Training pipeline")).toBeVisible();
+  await expect(page.getByText("Owner-only costs")).toBeVisible();
+
+  await page.getByRole("button", { name: "Start pipeline" }).click();
+  await expect(page.getByText("Pipeline prepared")).toBeVisible();
+  await expect(page.getByText(/npm run ingest:tong-guan/)).toBeVisible();
+});
+
+test("client guide renders simple instructions", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Guide smoke test only needs one viewport.");
+  await page.goto("/client/tong/guide");
+
+  await expect(page.getByRole("heading", { name: "How to use Tong Guan AI" })).toBeVisible();
+  await expect(page.getByText("Ask a question")).toBeVisible();
+  await expect(page.getByText("Request new training")).toBeVisible();
+  await expect(page.getByText("krishna@themisty.com")).toBeVisible();
 });
 
 async function screenshotHasLitPixels(locator: import("@playwright/test").Locator) {

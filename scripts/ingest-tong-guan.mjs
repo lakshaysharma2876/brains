@@ -43,6 +43,9 @@ const STOPWORDS = new Set([
 ]);
 
 const args = parseArgs(process.argv.slice(2));
+const clientName = args.clientName ?? "Tong Guan";
+const sourceLabel = args.sourceLabel ?? `${clientName} Gmail export`;
+const vectorStoreName = args.vectorStoreName ?? `${clientName} Gmail Corpus ${new Date().toISOString()}`;
 const source = resolve(args.source ?? DEFAULT_SOURCE);
 const output = resolve(args.output ?? DEFAULT_OUTPUT);
 const embeddingModel = args.embeddingModel ?? "text-embedding-3-small";
@@ -86,7 +89,7 @@ const state = {
   startedAt: Date.now()
 };
 
-console.log(`Starting Tong Guan ingestion from ${source}`);
+console.log(`Starting ${clientName} ingestion from ${source}`);
 console.log(`Embedding model: ${useVectorStore ? "OpenAI Vector Store file_search" : useLocalEmbeddings ? "local-hash-embedding-v1 smoke test" : embeddingModel}`);
 console.log(`Output: ${output}`);
 
@@ -108,8 +111,8 @@ try {
     version: 1,
     builtAt: new Date().toISOString(),
     corpus: {
-      clientName: "Tong Guan",
-      sourceLabel: "Tong Guan Gmail export",
+      clientName,
+      sourceLabel,
       sourcePaths: state.sourcePaths,
       messageCount: state.messageCount,
       sentMessageCount: state.sentMessageCount,
@@ -441,7 +444,7 @@ async function createVectorStore() {
   const json = await openaiJson("https://api.openai.com/v1/vector_stores", {
     method: "POST",
     body: JSON.stringify({
-      name: `Tong Guan Gmail Corpus ${new Date().toISOString()}`
+      name: vectorStoreName
     })
   });
   return json.id;

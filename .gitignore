@@ -13,4 +13,5 @@ playwright-report
 *.log
 tsconfig.tsbuildinfo
 data/private/
+data/admin/jobs/
 *.brain-index.json
