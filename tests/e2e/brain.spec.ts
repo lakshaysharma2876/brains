@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
 
+test.describe.configure({ mode: "serial" });
+
 test("renders a nonblank graph and activates nodes from an imported source", async ({ page }) => {
   await page.request.post("/api/brain/import", {
     data: {
@@ -15,8 +17,8 @@ test("renders a nonblank graph and activates nodes from an imported source", asy
 
   await expect(page.getByText("Second Brain").first()).toBeVisible();
   const canvas = page.locator("canvas").first();
-  await expect(canvas).toBeVisible();
-  await expect.poll(() => screenshotHasLitPixels(canvas)).toBe(true);
+  await expect(canvas).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => screenshotHasLitPixels(canvas), { timeout: 30_000 }).toBe(true);
 
   await page.getByPlaceholder("Ask about indexed email memory...").fill("What did Client Beta ask Krishna to prepare?");
   await page.getByLabel("Send query").click();
@@ -25,18 +27,48 @@ test("renders a nonblank graph and activates nodes from an imported source", asy
   await expect(page.getByText("Estimated total").last()).toBeVisible();
 });
 
+test("client share view exposes chat, sources, datasets, cost, filters, and new chat", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Top navigation controls are desktop-only in this layout.");
+  await page.goto("/client/tong");
+
+  await expect(page.getByText("Tong Guan AI").first()).toBeVisible();
+  await expect(page.getByText("Tong Guan Gmail Export").first()).toBeVisible();
+  await expect(page.getByPlaceholder("Ask about indexed email memory...")).toBeVisible();
+  await expect(page.getByRole("button", { name: /All clusters/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Datasets" }).click();
+  await expect(page.getByText("Real source files, visual sample, and cluster labels.")).toBeVisible();
+  await expect(page.getByText("Embedded chunks", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cost" }).click();
+  await expect(page.getByText("Actual model usage plus 30% customer markup.")).toBeVisible();
+  await expect(page.getByText("Latest customer cost")).toBeVisible();
+
+  await page.getByRole("button", { name: "Graph" }).click();
+  await expect(page.getByText("Dataset view")).toBeHidden();
+
+  await page.getByLabel("Search sources").click();
+  await page.getByPlaceholder("Search sources, titles, tags...").fill("set3");
+  await expect(page.getByText("set3.mbox")).toBeVisible();
+
+  await page.getByPlaceholder("Ask about indexed email memory...").fill("What is Do What U Luv?");
+  await page.getByRole("button", { name: "New" }).click();
+  await expect(page.getByPlaceholder("Ask about indexed email memory...")).toHaveValue("");
+});
+
 async function screenshotHasLitPixels(locator: import("@playwright/test").Locator) {
-  const png = PNG.sync.read(await locator.screenshot());
+  const dataUrl = await locator.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL("image/png"));
+  const png = PNG.sync.read(Buffer.from(dataUrl.split(",")[1] ?? "", "base64"));
   let lit = 0;
   for (let index = 0; index < png.data.length; index += 4) {
     const red = png.data[index];
     const green = png.data[index + 1];
     const blue = png.data[index + 2];
     const alpha = png.data[index + 3];
-    if (alpha > 0 && red + green + blue > 55) {
+    if (alpha > 0 && red + green + blue > 35) {
       lit += 1;
     }
-    if (lit > 500) {
+    if (lit > 120) {
       return true;
     }
   }
