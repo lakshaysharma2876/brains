@@ -45,6 +45,16 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
   const particleGeometry = useMemo(() => createParticleGeometry(graph, activeSet), [graph, activeSet]);
   const edgeGeometry = useMemo(() => createEdgeGeometry(graph, false), [graph]);
   const activeEdgeGeometry = useMemo(() => createEdgeGeometry(graph, true, activeSet), [graph, activeSet]);
+  const activeWaveNodes = useMemo(() => {
+    const nodes = graph.nodes
+      .filter((node) => activeSet.has(node.id) || (node.activation ?? 0) > 0.67)
+      .sort((a, b) => (b.activation ?? 0) - (a.activation ?? 0))
+      .slice(0, processing ? 32 : 18);
+    if ("queryNode" in graph && graph.queryNode) {
+      return [graph.queryNode, ...nodes];
+    }
+    return nodes;
+  }, [graph, activeSet, processing]);
   const activeMaterial = useRef<THREE.LineBasicMaterial>(null);
 
   useFrame(({ clock }) => {
@@ -53,7 +63,8 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
       group.current.rotation.x = Math.cos(clock.elapsedTime * 0.05) * 0.025;
     }
     if (activeMaterial.current) {
-      activeMaterial.current.opacity = (processing ? 0.48 : 0.38) + Math.sin(clock.elapsedTime * (processing ? 7 : 4)) * 0.16;
+      activeMaterial.current.opacity = (processing ? 0.58 : 0.42) + Math.sin(clock.elapsedTime * (processing ? 7 : 4)) * 0.18;
+      activeMaterial.current.color.setHSL((clock.elapsedTime * 0.18) % 1, 0.94, 0.62);
     }
   });
 
@@ -67,8 +78,12 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
         <lineBasicMaterial color="#8a9692" transparent opacity={0.11} />
       </lineSegments>
       <lineSegments geometry={activeEdgeGeometry}>
-        <lineBasicMaterial ref={activeMaterial} color="#33f5ff" transparent opacity={0.46} />
+        <lineBasicMaterial ref={activeMaterial} color="#33f5ff" transparent opacity={0.46} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
+
+      {activeWaveNodes.map((node, index) => (
+        <SynapticWave key={`wave-${node.id}`} node={node} index={index} processing={Boolean(processing)} />
+      ))}
 
       {graph.clusters.map((cluster) => (
         <Html
@@ -93,7 +108,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
           onSelect={() => onSelectNode(node.id)}
         />
       ))}
-      {"queryNode" in graph && graph.queryNode ? <NodeSphere node={graph.queryNode} selected={false} active onSelect={() => undefined} /> : null}
+      {"queryNode" in graph && graph.queryNode ? <NodeSphere node={graph.queryNode} selected={false} active processing={processing} onSelect={() => undefined} /> : null}
     </group>
   );
 });
@@ -112,12 +127,21 @@ function NodeSphere({
   onSelect: () => void;
 }) {
   const mesh = useRef<THREE.Mesh>(null);
+  const material = useRef<THREE.MeshStandardMaterial>(null);
   const color = active ? "#72ff6a" : selected ? "#33f5ff" : node.color;
+  const radius = bubbleRadius(node, active || selected);
+  const baseHue = hueFromId(node.id);
 
   useFrame(({ clock }) => {
     if (mesh.current) {
       const pulse = active ? 1 + Math.sin(clock.elapsedTime * (processing ? 8 : 5) + node.importance) * (processing ? 0.28 : 0.18) : 1;
       mesh.current.scale.setScalar(pulse);
+    }
+    if (material.current && (active || selected)) {
+      const hue = (baseHue + clock.elapsedTime * (processing ? 0.21 : 0.12)) % 1;
+      material.current.color.setHSL(hue, 0.82, 0.62);
+      material.current.emissive.setHSL(hue, 0.95, 0.58);
+      material.current.emissiveIntensity = processing ? 3.1 : 2.05;
     }
   });
 
@@ -133,17 +157,19 @@ function NodeSphere({
         document.body.style.cursor = "";
       }}
     >
-      <sphereGeometry args={[Math.max(0.12, node.size * (active ? 0.34 : 0.22)), 16, 16]} />
+      <sphereGeometry args={[radius, 22, 22]} />
       <meshStandardMaterial
+        ref={material}
         color={color}
         emissive={color}
-        emissiveIntensity={processing ? 2.3 : active || selected ? 1.6 : 0.28}
+        emissiveIntensity={processing ? 2.3 : active || selected ? 1.6 : 0.32}
         roughness={0.35}
         metalness={0.08}
       />
+      {active || selected ? <BubbleBloom node={node} radius={radius} processing={Boolean(processing)} /> : null}
       {active || selected ? (
         <Html
-          position={[0, Math.max(0.5, node.size * 0.48), 0]}
+          position={[0, Math.max(0.5, radius * 2.2), 0]}
           center
           distanceFactor={18}
           className="pointer-events-none max-w-[160px] select-none rounded border border-white/10 bg-black/65 px-2 py-1 text-center text-[9px] leading-tight text-mist backdrop-blur-md"
@@ -153,6 +179,104 @@ function NodeSphere({
       ) : null}
     </mesh>
   );
+}
+
+function BubbleBloom({ node, radius, processing }: { node: GraphNode; radius: number; processing: boolean }) {
+  const inner = useRef<THREE.MeshBasicMaterial>(null);
+  const outer = useRef<THREE.MeshBasicMaterial>(null);
+  const baseHue = hueFromId(node.id);
+
+  useFrame(({ clock }) => {
+    const phase = clock.elapsedTime * (processing ? 0.72 : 0.42) + node.importance * 0.013;
+    const hue = (baseHue + clock.elapsedTime * 0.18) % 1;
+    if (inner.current) {
+      inner.current.color.setHSL(hue, 0.96, 0.62);
+      inner.current.opacity = 0.3 + Math.sin(phase) * 0.12;
+    }
+    if (outer.current) {
+      outer.current.color.setHSL((hue + 0.18) % 1, 0.95, 0.56);
+      outer.current.opacity = 0.14 + Math.sin(phase * 0.7 + 1.4) * 0.07;
+    }
+  });
+
+  return (
+    <>
+      <mesh scale={1.55}>
+        <sphereGeometry args={[radius, 24, 24]} />
+        <meshBasicMaterial ref={inner} transparent opacity={0.28} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh scale={2.55}>
+        <sphereGeometry args={[radius, 24, 24]} />
+        <meshBasicMaterial ref={outer} transparent opacity={0.12} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+    </>
+  );
+}
+
+function SynapticWave({ node, index, processing }: { node: GraphNode; index: number; processing: boolean }) {
+  const group = useRef<THREE.Group>(null);
+  const rings = useRef<THREE.Mesh[]>([]);
+  const materials = useRef<THREE.MeshBasicMaterial[]>([]);
+  const radius = bubbleRadius(node, true);
+  const baseHue = hueFromId(node.id);
+
+  useFrame(({ clock }) => {
+    const speed = processing ? 0.95 : 0.48;
+    if (group.current) {
+      group.current.rotation.x = clock.elapsedTime * 0.18 + index * 0.21;
+      group.current.rotation.y = clock.elapsedTime * 0.24 + index * 0.15;
+    }
+    rings.current.forEach((ring, ringIndex) => {
+      const progress = (clock.elapsedTime * speed + index * 0.17 + ringIndex * 0.28) % 1;
+      ring.scale.setScalar(0.65 + progress * (processing ? 3.3 : 2.2));
+      const material = materials.current[ringIndex];
+      if (material) {
+        material.opacity = Math.max(0, (1 - progress) * (processing ? 0.42 : 0.28));
+        material.color.setHSL((baseHue + progress * 0.75 + clock.elapsedTime * 0.08) % 1, 0.98, 0.62);
+      }
+    });
+  });
+
+  return (
+    <group ref={group} position={[node.x, node.y, node.z]}>
+      {[0, 1, 2].map((ringIndex) => (
+        <mesh
+          key={ringIndex}
+          ref={(mesh) => {
+            if (mesh) {
+              rings.current[ringIndex] = mesh;
+            }
+          }}
+          rotation={[Math.PI / 2 + ringIndex * 0.55, ringIndex * 0.42, ringIndex * 0.2]}
+        >
+          <torusGeometry args={[Math.max(0.34, radius * (1.25 + ringIndex * 0.35)), Math.max(0.01, radius * 0.035), 10, 84]} />
+          <meshBasicMaterial
+            ref={(material) => {
+              if (material) {
+                materials.current[ringIndex] = material;
+              }
+            }}
+            transparent
+            opacity={0.28}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function bubbleRadius(node: GraphNode, emphasized: boolean) {
+  const indexedWeight = Math.log2(Math.max(2, node.importance + 2)) / 9;
+  const bakedSize = Math.max(0.12, node.size) * 0.16;
+  const radius = 0.11 + indexedWeight + bakedSize;
+  return Math.max(0.14, Math.min(emphasized ? 0.98 : 0.78, radius * (emphasized ? 1.08 : 0.9)));
+}
+
+function hueFromId(id: string) {
+  return (stableHash(id) % 360) / 360;
 }
 
 function createParticleGeometry(graph: SemanticGraph | ActivatedGraph, activeSet: Set<string>): THREE.BufferGeometry {

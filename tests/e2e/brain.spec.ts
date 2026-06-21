@@ -41,8 +41,11 @@ test("client share view exposes chat, sources, datasets, cost, filters, and new 
   await expect(page.getByText("Embedded chunks", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Cost" }).click();
-  await expect(page.getByText("Actual model usage plus 30% customer markup.")).toBeVisible();
-  await expect(page.getByText("Latest customer cost")).toBeVisible();
+  await expect(page.getByText("Estimated query usage and model pricing.")).toBeVisible();
+  await expect(page.getByText("Latest estimate")).toBeVisible();
+  await expect(page.getByText(/markup/i)).toHaveCount(0);
+  await expect(page.getByText(/30%/)).toHaveCount(0);
+  await expect(page.getByText("Want to train your own Second Brain?")).toBeVisible();
 
   await page.getByRole("button", { name: "Graph" }).click();
   await expect(page.getByText("Dataset view")).toBeHidden();

@@ -6,44 +6,47 @@ import type { BrainState } from "./types";
 
 export function StatusBar({ state, latestCost, model }: { state: BrainState | null; latestCost?: CostEstimate; model: string }) {
   return (
-    <footer className="grid grid-cols-2 gap-0 border-t border-line bg-black/85 text-xs text-muted md:grid-cols-5">
-      <StatusCell
-        icon={<Activity className="h-4 w-4 text-amber" />}
-        label="Ingestion"
-        value={state ? indexStatusLabel(state.corpus.indexStatus) : "Loading"}
-        detail={state ? `${formatBytes(state.corpus.privateEmailBytesAvailable)} private export available` : "Waiting for state"}
-      />
-      <StatusCell
-        icon={<Database className="h-4 w-4 text-cyan" />}
-        label="Embeddings"
-        value={state ? `${state.stats.chunkCount.toLocaleString()} chunks` : "Loading"}
-        detail={state?.corpus.embeddingModel ?? "No vector index loaded"}
-      />
-      <StatusCell
-        icon={<GitBranch className="h-4 w-4 text-bio" />}
-        label="Graph"
-        value={state ? `${state.stats.clusterCount} clusters` : "Loading"}
-        detail={state ? `${state.stats.edgeCount.toLocaleString()} edges` : "Building graph"}
-      />
-      <StatusCell
-        icon={<Zap className="h-4 w-4 text-amber" />}
-        label="Model"
-        value={model}
-        detail="Frontier default / local fallback"
-      />
-      <StatusCell
-        icon={<CircleDollarSign className="h-4 w-4 text-amber" />}
-        label="Estimated total"
-        value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"}
-        detail={latestCost ? `$${latestCost.modelCostUsd.toFixed(5)} model + 30%` : "30% markup applied"}
-      />
+    <footer className="min-w-0 overflow-hidden border-t border-line bg-black/85 text-xs text-muted">
+      <div className="thin-scrollbar flex h-[66px] min-w-0 max-w-full overflow-x-auto md:grid md:grid-cols-5 md:overflow-visible">
+        <StatusCell
+          icon={<Activity className="h-4 w-4 text-amber" />}
+          label="Ingestion"
+          value={state ? indexStatusLabel(state.corpus.indexStatus) : "Loading"}
+          detail={state ? `${formatBytes(state.corpus.privateEmailBytesAvailable)} private export available` : "Waiting for state"}
+        />
+        <StatusCell
+          icon={<Database className="h-4 w-4 text-cyan" />}
+          label="Embeddings"
+          value={state ? `${state.stats.chunkCount.toLocaleString()} chunks` : "Loading"}
+          detail={state?.corpus.embeddingModel ?? "No vector index loaded"}
+        />
+        <StatusCell
+          icon={<GitBranch className="h-4 w-4 text-bio" />}
+          label="Graph"
+          value={state ? `${state.stats.clusterCount} clusters` : "Loading"}
+          detail={state ? `${state.stats.edgeCount.toLocaleString()} edges` : "Building graph"}
+        />
+        <StatusCell icon={<Zap className="h-4 w-4 text-amber" />} label="Model" value={model} detail="Frontier default" />
+        <StatusCell
+          icon={<CircleDollarSign className="h-4 w-4 text-amber" />}
+          label="Estimated total"
+          value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"}
+          detail={latestCost ? `${latestCost.inputTokens.toLocaleString()} in / ${latestCost.outputTokens.toLocaleString()} out` : "Waiting for first query"}
+        />
+      </div>
+      <div className="w-full border-t border-line/80 px-4 py-1.5 text-center text-[11px] text-muted">
+        Want to train your own Second Brain? Order yours now:{" "}
+        <a className="text-mist underline decoration-bio/60 underline-offset-4 hover:text-bio" href="mailto:krishna@themisty.com">
+          krishna@themisty.com
+        </a>
+      </div>
     </footer>
   );
 }
 
 function StatusCell({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: string; detail: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 border-r border-line px-4 py-3">
+    <div className="flex min-w-[220px] items-center gap-3 border-r border-line px-4 py-3 md:min-w-0">
       {icon}
       <div className="min-w-0">
         <div className="text-[11px] text-muted">{label}</div>
