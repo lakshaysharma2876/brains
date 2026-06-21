@@ -68,6 +68,12 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     }
   }, [clusterFilter, state]);
 
+  useEffect(() => {
+    if (clientMode && viewMode === "cost") {
+      setViewMode("graph");
+    }
+  }, [clientMode, viewMode]);
+
   const latestCost = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index].cost) {
@@ -216,7 +222,9 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         <nav className="hidden items-center gap-1 text-xs text-muted md:flex">
           <TopNavItem active={viewMode === "graph"} icon={<Network className="h-4 w-4" />} label="Graph" onClick={() => setViewMode("graph")} />
           <TopNavItem active={viewMode === "datasets"} icon={<Database className="h-4 w-4" />} label="Datasets" onClick={() => setViewMode("datasets")} />
-          <TopNavItem active={viewMode === "cost"} icon={<Sparkles className="h-4 w-4" />} label="Cost" onClick={() => setViewMode("cost")} />
+          {clientMode ? null : (
+            <TopNavItem active={viewMode === "cost"} icon={<Sparkles className="h-4 w-4" />} label="Cost" onClick={() => setViewMode("cost")} />
+          )}
           {clientMode ? null : (
             <button
               className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
@@ -286,8 +294,13 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           />
           {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
           <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
-            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">spectrum</span> / Cost:
-            <span className="text-amber"> estimated</span>
+            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">spectrum</span>
+            {clientMode ? null : (
+              <>
+                {" "}
+                / Cost:<span className="text-amber"> estimated</span>
+              </>
+            )}
           </div>
         </section>
         <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
@@ -296,7 +309,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         </aside>
       </section>
 
-      <StatusBar state={state} latestCost={latestCost} model={selectedModel} />
+      <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost={!clientMode} />
       {skillPanelOpen ? (
         <SkillManager
           skills={state?.skills ?? []}

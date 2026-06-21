@@ -4,10 +4,25 @@ import { Activity, CircleDollarSign, Database, GitBranch, Zap } from "lucide-rea
 import type { CostEstimate } from "@/lib/core/types";
 import type { BrainState } from "./types";
 
-export function StatusBar({ state, latestCost, model }: { state: BrainState | null; latestCost?: CostEstimate; model: string }) {
+export function StatusBar({
+  state,
+  latestCost,
+  model,
+  showCost = true
+}: {
+  state: BrainState | null;
+  latestCost?: CostEstimate;
+  model: string;
+  showCost?: boolean;
+}) {
   return (
     <footer className="min-w-0 overflow-hidden border-t border-line bg-black/85 text-xs text-muted">
-      <div className="thin-scrollbar flex h-[66px] min-w-0 max-w-full overflow-x-auto md:grid md:grid-cols-5 md:overflow-visible">
+      <div
+        className={[
+          "thin-scrollbar flex h-[66px] min-w-0 max-w-full overflow-x-auto md:grid md:overflow-visible",
+          showCost ? "md:grid-cols-5" : "md:grid-cols-4"
+        ].join(" ")}
+      >
         <StatusCell
           icon={<Activity className="h-4 w-4 text-amber" />}
           label="Ingestion"
@@ -27,12 +42,16 @@ export function StatusBar({ state, latestCost, model }: { state: BrainState | nu
           detail={state ? `${state.stats.edgeCount.toLocaleString()} edges` : "Building graph"}
         />
         <StatusCell icon={<Zap className="h-4 w-4 text-amber" />} label="Model" value={model} detail="Frontier default" />
-        <StatusCell
-          icon={<CircleDollarSign className="h-4 w-4 text-amber" />}
-          label="Estimated total"
-          value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"}
-          detail={latestCost ? `${latestCost.inputTokens.toLocaleString()} in / ${latestCost.outputTokens.toLocaleString()} out` : "Waiting for first query"}
-        />
+        {showCost ? (
+          <StatusCell
+            icon={<CircleDollarSign className="h-4 w-4 text-amber" />}
+            label="Estimated total"
+            value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"}
+            detail={
+              latestCost ? `${latestCost.inputTokens.toLocaleString()} in / ${latestCost.outputTokens.toLocaleString()} out` : "Waiting for first query"
+            }
+          />
+        ) : null}
       </div>
       <div className="w-full border-t border-line/80 px-4 py-1.5 text-center text-[11px] text-muted">
         Want to train your own Second Brain? Order yours now:{" "}
