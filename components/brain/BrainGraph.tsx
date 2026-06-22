@@ -7,12 +7,27 @@ import * as THREE from "three";
 import { stableHash } from "@/lib/core/embedding";
 import type { ActivatedGraph, GraphNode, SemanticGraph } from "@/lib/core/types";
 
+type SimulationThemeId =
+  | "fluid-light"
+  | "crimson-synapse"
+  | "white-orbit"
+  | "bioelectric-reef"
+  | "circular-chord"
+  | "retro-orbital"
+  | "nostromo-terminal"
+  | "vector-iris"
+  | "cinema-chord"
+  | "london-bloom"
+  | "data-cathedral"
+  | "soft-boundary";
+
 interface BrainGraphProps {
   graph: SemanticGraph | ActivatedGraph | null;
   activeNodeIds: string[];
   selectedNodeId: string | null;
   processing?: boolean;
   themeMode: "dark" | "light";
+  simulationTheme: SimulationThemeId;
   clusterColors: Record<string, string>;
   onSelectNode: (nodeId: string) => void;
 }
@@ -23,7 +38,7 @@ export function BrainGraph(props: BrainGraphProps) {
   if (!graph) {
     return <div className="flex h-full items-center justify-center text-sm text-muted">Loading semantic graph...</div>;
   }
-  const theme = graphTheme(props.themeMode);
+  const theme = graphTheme(props.themeMode, props.simulationTheme);
 
   return (
     <Canvas
@@ -50,12 +65,14 @@ const GraphScene = memo(function GraphScene({
   selectedNodeId,
   processing,
   themeMode,
+  simulationTheme,
   clusterColors,
   onSelectNode
 }: BrainGraphProps & { graph: SemanticGraph | ActivatedGraph }) {
   const group = useRef<THREE.Group>(null);
+  const theme = useMemo(() => graphTheme(themeMode, simulationTheme), [simulationTheme, themeMode]);
   const activeSet = useMemo(() => new Set(activeNodeIds), [activeNodeIds]);
-  const particleGeometry = useMemo(() => createParticleGeometry(graph, activeSet, clusterColors, themeMode), [graph, activeSet, clusterColors, themeMode]);
+  const particleGeometry = useMemo(() => createParticleGeometry(graph, activeSet, clusterColors, themeMode, simulationTheme), [graph, activeSet, clusterColors, simulationTheme, themeMode]);
   const edgeGeometry = useMemo(() => createEdgeGeometry(graph, false), [graph]);
   const activeEdgeGeometry = useMemo(() => createEdgeGeometry(graph, true, activeSet), [graph, activeSet]);
   const activeWaveNodes = useMemo(() => {
@@ -77,7 +94,7 @@ const GraphScene = memo(function GraphScene({
     }
     if (activeMaterial.current) {
       activeMaterial.current.opacity = (processing ? 0.58 : 0.42) + Math.sin(clock.elapsedTime * (processing ? 7 : 4)) * 0.18;
-      activeMaterial.current.color.set(signalPulseColor(clock.elapsedTime, themeMode));
+      activeMaterial.current.color.set(signalPulseColor(clock.elapsedTime, themeMode, simulationTheme));
     }
   });
 
@@ -88,10 +105,10 @@ const GraphScene = memo(function GraphScene({
       </points>
 
       <lineSegments geometry={edgeGeometry}>
-        <lineBasicMaterial color={themeMode === "light" ? "#c6b79a" : "#7a6852"} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
+        <lineBasicMaterial color={theme.edge} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
       </lineSegments>
       <lineSegments geometry={activeEdgeGeometry}>
-        <lineBasicMaterial ref={activeMaterial} color="#d7a845" transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
+        <lineBasicMaterial ref={activeMaterial} color={theme.warmLight} transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
 
       {graph.clusters.map((cluster) => (
@@ -126,9 +143,7 @@ const GraphScene = memo(function GraphScene({
           onSelect={() => onSelectNode(node.id)}
         />
       ))}
-      {"queryNode" in graph && graph.queryNode ? (
-        <NodeSphere node={graph.queryNode} color={themeMode === "light" ? "#247b72" : "#72ff6a"} selected={false} active processing={processing} themeMode={themeMode} onSelect={() => undefined} />
-      ) : null}
+      {"queryNode" in graph && graph.queryNode ? <NodeSphere node={graph.queryNode} color={theme.query} selected={false} active processing={processing} themeMode={themeMode} onSelect={() => undefined} /> : null}
       <ZoomRevealLabels graph={graph} activeSet={activeSet} selectedNodeId={selectedNodeId} clusterColors={clusterColors} themeMode={themeMode} />
     </group>
   );
@@ -459,33 +474,254 @@ function bubbleRadius(node: GraphNode, emphasized: boolean) {
   return Math.max(0.08, Math.min(emphasized ? 0.54 : 0.4, radius * (emphasized ? 1.05 : 0.86)));
 }
 
-function graphTheme(themeMode: "dark" | "light") {
-  return themeMode === "light"
-    ? {
-        background: "#f6f2e8",
-        fog: "#e9dfcb",
-        hemi: "#fff2c9",
-        ground: "#b8c3b7",
-        warmLight: "#d9a64a",
-        coolLight: "#2f8f86"
-      }
-    : {
-        background: "#070604",
-        fog: "#120d08",
-        hemi: "#d7a845",
-        ground: "#24302d",
-        warmLight: "#d7a845",
-        coolLight: "#2fb3a6"
-      };
+function graphTheme(themeMode: "dark" | "light", simulationTheme: SimulationThemeId) {
+  const darkThemes: Record<SimulationThemeId, ReturnType<typeof baseDarkGraphTheme>> = {
+    "fluid-light": baseDarkGraphTheme(),
+    "crimson-synapse": {
+      background: "#090707",
+      fog: "#17080a",
+      hemi: "#ff4d55",
+      ground: "#201010",
+      warmLight: "#ff4d55",
+      coolLight: "#f2ded2",
+      edge: "#7b3036",
+      query: "#fff0e9"
+    },
+    "white-orbit": {
+      background: "#000000",
+      fog: "#070707",
+      hemi: "#ffffff",
+      ground: "#1a1a1a",
+      warmLight: "#ffffff",
+      coolLight: "#ff1f2f",
+      edge: "#8d8d8d",
+      query: "#ff1f2f"
+    },
+    "bioelectric-reef": {
+      background: "#020409",
+      fog: "#031117",
+      hemi: "#42f4ff",
+      ground: "#081b17",
+      warmLight: "#ff5fc8",
+      coolLight: "#42f4ff",
+      edge: "#295f65",
+      query: "#8dff68"
+    },
+    "circular-chord": {
+      background: "#151113",
+      fog: "#241922",
+      hemi: "#9d62ff",
+      ground: "#37221a",
+      warmLight: "#ff9d1b",
+      coolLight: "#26d7ff",
+      edge: "#5f4a73",
+      query: "#f6da4b"
+    },
+    "retro-orbital": {
+      background: "#000000",
+      fog: "#070b0b",
+      hemi: "#48f4d6",
+      ground: "#1d1d30",
+      warmLight: "#ff8c9a",
+      coolLight: "#48f4d6",
+      edge: "#73676e",
+      query: "#f0e6a6"
+    },
+    "nostromo-terminal": {
+      background: "#04100b",
+      fog: "#071711",
+      hemi: "#37ff9a",
+      ground: "#1b0d10",
+      warmLight: "#ff4b5f",
+      coolLight: "#37ff9a",
+      edge: "#246c4d",
+      query: "#ff4b5f"
+    },
+    "vector-iris": {
+      background: "#000504",
+      fog: "#021512",
+      hemi: "#52ffd1",
+      ground: "#102520",
+      warmLight: "#e8f7ed",
+      coolLight: "#52ffd1",
+      edge: "#397c71",
+      query: "#ffffff"
+    },
+    "cinema-chord": {
+      background: "#181310",
+      fog: "#241410",
+      hemi: "#ff6b31",
+      ground: "#0d242c",
+      warmLight: "#ff6b31",
+      coolLight: "#19d2ff",
+      edge: "#765644",
+      query: "#f4c542"
+    },
+    "london-bloom": {
+      background: "#131616",
+      fog: "#172026",
+      hemi: "#8ad7e8",
+      ground: "#2a2528",
+      warmLight: "#f7d9c8",
+      coolLight: "#8ad7e8",
+      edge: "#5d7980",
+      query: "#fff7e6"
+    },
+    "data-cathedral": {
+      background: "#000000",
+      fog: "#03070d",
+      hemi: "#00a9ff",
+      ground: "#17110a",
+      warmLight: "#f5c84b",
+      coolLight: "#00a9ff",
+      edge: "#294264",
+      query: "#ffffff"
+    },
+    "soft-boundary": baseDarkGraphTheme()
+  };
+
+  const lightThemes: Record<SimulationThemeId, ReturnType<typeof baseLightGraphTheme>> = {
+    "fluid-light": baseLightGraphTheme(),
+    "crimson-synapse": {
+      background: "#fff4ef",
+      fog: "#f7d8d1",
+      hemi: "#ff4d55",
+      ground: "#edcfc5",
+      warmLight: "#ff4d55",
+      coolLight: "#7f1d26",
+      edge: "#d7a7a0",
+      query: "#9e121e"
+    },
+    "white-orbit": {
+      background: "#fbfbf8",
+      fog: "#e8e8e0",
+      hemi: "#ffffff",
+      ground: "#cccccc",
+      warmLight: "#f9f9f9",
+      coolLight: "#ff2335",
+      edge: "#c9c9c9",
+      query: "#ff2335"
+    },
+    "bioelectric-reef": {
+      background: "#f3fff9",
+      fog: "#d5f5ef",
+      hemi: "#42f4ff",
+      ground: "#c2e4dc",
+      warmLight: "#ff5fc8",
+      coolLight: "#31bfe5",
+      edge: "#a4d5d8",
+      query: "#0e8c6b"
+    },
+    "circular-chord": {
+      background: "#fbf4ef",
+      fog: "#ecdcd7",
+      hemi: "#9d62ff",
+      ground: "#e4d5c4",
+      warmLight: "#ff9d1b",
+      coolLight: "#26a8c8",
+      edge: "#cfbfc8",
+      query: "#8a43e6"
+    },
+    "retro-orbital": {
+      background: "#f0f4ef",
+      fog: "#dce8e0",
+      hemi: "#48f4d6",
+      ground: "#cfd1dd",
+      warmLight: "#ff8c9a",
+      coolLight: "#23b8a1",
+      edge: "#b4bec2",
+      query: "#3e6c6d"
+    },
+    "nostromo-terminal": {
+      background: "#eef7ef",
+      fog: "#ccdfd2",
+      hemi: "#37ff9a",
+      ground: "#dfc6c7",
+      warmLight: "#ff4b5f",
+      coolLight: "#1ba969",
+      edge: "#9ebdac",
+      query: "#cf2438"
+    },
+    "vector-iris": {
+      background: "#f5fffb",
+      fog: "#d6f2ea",
+      hemi: "#52ffd1",
+      ground: "#cae5dc",
+      warmLight: "#e8f7ed",
+      coolLight: "#29b99a",
+      edge: "#a7d7cb",
+      query: "#127a6c"
+    },
+    "cinema-chord": {
+      background: "#fff7ee",
+      fog: "#eadbd1",
+      hemi: "#ff6b31",
+      ground: "#d0e3e6",
+      warmLight: "#ff6b31",
+      coolLight: "#19a7cb",
+      edge: "#ccb6ad",
+      query: "#c54517"
+    },
+    "london-bloom": {
+      background: "#f7f4ed",
+      fog: "#e2dfd8",
+      hemi: "#8ad7e8",
+      ground: "#dacdc5",
+      warmLight: "#f7d9c8",
+      coolLight: "#5aaec2",
+      edge: "#b8cacc",
+      query: "#5e91a0"
+    },
+    "data-cathedral": {
+      background: "#f4f7ff",
+      fog: "#d7dce9",
+      hemi: "#00a9ff",
+      ground: "#e3d7b8",
+      warmLight: "#f5c84b",
+      coolLight: "#0079d6",
+      edge: "#9eadca",
+      query: "#005ee8"
+    },
+    "soft-boundary": baseLightGraphTheme()
+  };
+
+  return themeMode === "light" ? lightThemes[simulationTheme] : darkThemes[simulationTheme];
+}
+
+function baseLightGraphTheme() {
+  return {
+    background: "#f6f2e8",
+    fog: "#e9dfcb",
+    hemi: "#fff2c9",
+    ground: "#b8c3b7",
+    warmLight: "#d9a64a",
+    coolLight: "#2f8f86",
+    edge: "#c6b79a",
+    query: "#247b72"
+  };
+}
+
+function baseDarkGraphTheme() {
+  return {
+    background: "#070604",
+    fog: "#120d08",
+    hemi: "#d7a845",
+    ground: "#24302d",
+    warmLight: "#d7a845",
+    coolLight: "#2fb3a6",
+    edge: "#7a6852",
+    query: "#72ff6a"
+  };
 }
 
 function brightenColor(color: string, amount: number) {
   return new THREE.Color(color).lerp(new THREE.Color("#fff8dc"), amount).getStyle();
 }
 
-function signalPulseColor(time: number, themeMode: "dark" | "light") {
-  const warm = new THREE.Color(themeMode === "light" ? "#b77a28" : "#d7a845");
-  const cool = new THREE.Color(themeMode === "light" ? "#237f7a" : "#2fb3a6");
+function signalPulseColor(time: number, themeMode: "dark" | "light", simulationTheme: SimulationThemeId) {
+  const theme = graphTheme(themeMode, simulationTheme);
+  const warm = new THREE.Color(theme.warmLight);
+  const cool = new THREE.Color(theme.coolLight);
   return warm.lerp(cool, (Math.sin(time * 3.2) + 1) / 2).getStyle();
 }
 
@@ -493,11 +729,13 @@ function createParticleGeometry(
   graph: SemanticGraph | ActivatedGraph,
   activeSet: Set<string>,
   clusterColors: Record<string, string>,
-  themeMode: "dark" | "light"
+  themeMode: "dark" | "light",
+  simulationTheme: SimulationThemeId
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   const color = new THREE.Color();
+  const theme = graphTheme(themeMode, simulationTheme);
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 
   for (const cluster of graph.clusters) {
@@ -521,7 +759,7 @@ function createParticleGeometry(
 
       positions.push(anchor.x + Math.cos(angle) * radius, anchor.y + vertical, anchor.z + Math.sin(angle) * radius);
       const clusterColor = clusterColors[cluster.id] ?? cluster.color;
-      color.set(active ? brightenColor(clusterColor, themeMode === "light" ? 0.28 : 0.42) : clusterColor);
+      color.set(active ? new THREE.Color(clusterColor).lerp(new THREE.Color(theme.query), themeMode === "light" ? 0.28 : 0.42).getStyle() : clusterColor);
       const intensity = active ? (themeMode === "light" ? 0.78 : 0.95) : themeMode === "light" ? 0.44 + ((hash >>> 8) % 100) / 230 : 0.34 + ((hash >>> 8) % 100) / 180;
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }

@@ -23,6 +23,34 @@ const CLIENT_PATH = "/client/tong";
 type AppMode = "admin" | "client";
 type ViewMode = "graph" | "datasets" | "cost";
 type ThemeMode = "dark" | "light";
+type SimulationThemeId =
+  | "fluid-light"
+  | "crimson-synapse"
+  | "white-orbit"
+  | "bioelectric-reef"
+  | "circular-chord"
+  | "retro-orbital"
+  | "nostromo-terminal"
+  | "vector-iris"
+  | "cinema-chord"
+  | "london-bloom"
+  | "data-cathedral"
+  | "soft-boundary";
+
+const SIMULATION_THEMES: Array<{ id: SimulationThemeId; label: string }> = [
+  { id: "fluid-light", label: "Fluid Web" },
+  { id: "crimson-synapse", label: "Crimson Synapse" },
+  { id: "white-orbit", label: "White Orbit" },
+  { id: "bioelectric-reef", label: "Bioelectric Reef" },
+  { id: "circular-chord", label: "Circular Chord" },
+  { id: "retro-orbital", label: "Retro Orbital" },
+  { id: "nostromo-terminal", label: "Nostromo Terminal" },
+  { id: "vector-iris", label: "Vector Iris" },
+  { id: "cinema-chord", label: "Cinema Chord" },
+  { id: "london-bloom", label: "London Bloom" },
+  { id: "data-cathedral", label: "Data Cathedral" },
+  { id: "soft-boundary", label: "Soft Boundary" }
+];
 
 const initialMessages: ChatMessage[] = [
   {
@@ -49,6 +77,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [sourceRailOpen, setSourceRailOpen] = useState(true);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
 
@@ -61,11 +90,19 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     if (savedTheme === "light" || savedTheme === "dark") {
       setThemeMode(savedTheme);
     }
+    const savedSimulationTheme = window.localStorage.getItem("tony-g-simulation-theme");
+    if (isSimulationThemeId(savedSimulationTheme)) {
+      setSimulationTheme(savedSimulationTheme);
+    }
   }, []);
 
   useEffect(() => {
     window.localStorage.setItem("tony-g-theme", themeMode);
   }, [themeMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-simulation-theme", simulationTheme);
+  }, [simulationTheme]);
 
   useEffect(() => {
     if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
@@ -100,7 +137,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
 
   const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
   const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
-  const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? []), [state?.graph.clusters]);
+  const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? [], simulationTheme), [simulationTheme, state?.graph.clusters]);
 
   async function refreshState() {
     const response = await fetch("/api/brain/state", { cache: "no-store" });
@@ -266,6 +303,18 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {themeMode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
+          <select
+            aria-label="Simulation theme"
+            className="h-8 w-[138px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none sm:w-[166px]"
+            value={simulationTheme}
+            onChange={(event) => setSimulationTheme(event.target.value as SimulationThemeId)}
+          >
+            {SIMULATION_THEMES.map((theme) => (
+              <option key={theme.id} value={theme.id}>
+                {theme.label}
+              </option>
+            ))}
+          </select>
           {clientMode ? null : (
             <button
               className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-bio/40 lg:flex"
@@ -331,6 +380,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             selectedNodeId={selectedNodeId}
             processing={queryPending}
             themeMode={themeMode}
+            simulationTheme={simulationTheme}
             clusterColors={clusterColors}
             onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
           />
@@ -624,10 +674,28 @@ function hasQueryNode(graph: SemanticGraph | ActivatedGraph): graph is Activated
   return "queryNode" in graph && Boolean(graph.queryNode);
 }
 
-const CLIENT_CLUSTER_COLORS = ["#1f8f86", "#ca7a2a", "#5370c6", "#d2a83e", "#7b9650", "#c54f33", "#7d6ca8", "#5f7782", "#a05d8a", "#3e8cbd"] as const;
+const SIMULATION_CLUSTER_COLORS: Record<SimulationThemeId, readonly string[]> = {
+  "fluid-light": ["#1f8f86", "#ca7a2a", "#5370c6", "#d2a83e", "#7b9650", "#c54f33", "#7d6ca8", "#5f7782", "#a05d8a", "#3e8cbd"],
+  "crimson-synapse": ["#ff4d55", "#f0d5cb", "#ff7a66", "#c52032", "#ffe3d9", "#a81d2d", "#e35b63", "#f7afa0", "#cf2f3c", "#fff4ee"],
+  "white-orbit": ["#ffffff", "#ff2335", "#d8d8d8", "#0c0c0c", "#f4f4f4", "#b90c1a", "#8d8d8d", "#fefefe", "#e72c38", "#cfcfcf"],
+  "bioelectric-reef": ["#42f4ff", "#ff5fc8", "#8dff68", "#ffd953", "#2a8cff", "#f4f7ff", "#00c49a", "#ff915e", "#b880ff", "#38ffc2"],
+  "circular-chord": ["#9d62ff", "#ff9d1b", "#26d7ff", "#f23c9f", "#6de25b", "#f6da4b", "#3f67ff", "#ff6142", "#20d0a3", "#b154ff"],
+  "retro-orbital": ["#48f4d6", "#ff8c9a", "#f0e6a6", "#30a5ff", "#7cff67", "#d667ff", "#f56a60", "#bff7e8", "#9ca7ff", "#ecb562"],
+  "nostromo-terminal": ["#37ff9a", "#ff4b5f", "#9affd1", "#1fd179", "#ff886b", "#b4ffd4", "#00ba70", "#ff3148", "#6cffa8", "#e3fff1"],
+  "vector-iris": ["#52ffd1", "#e8f7ed", "#8ef7ff", "#49c98f", "#b7ffee", "#6ef5a8", "#d6fff5", "#38d3ff", "#7affcc", "#ffffff"],
+  "cinema-chord": ["#ff6b31", "#19d2ff", "#f4c542", "#f22f56", "#7a5cff", "#2fdf75", "#ff9a22", "#3fd6c5", "#f252a9", "#dce1e8"],
+  "london-bloom": ["#8ad7e8", "#f7d9c8", "#b9efe2", "#c7d9ff", "#f9f1da", "#9cc9d6", "#d7f7e8", "#f4c7d8", "#95bdec", "#fff7e6"],
+  "data-cathedral": ["#00a9ff", "#f5c84b", "#ff2a3c", "#1bcf72", "#ffffff", "#2b6cff", "#f47820", "#20e7ff", "#b8c2d6", "#e82878"],
+  "soft-boundary": ["#ff584c", "#1f8fff", "#159447", "#f2c400", "#ff8bc4", "#35b9ff", "#2da95f", "#ff6b5f", "#62aaff", "#f1a900"]
+} as const;
 
-function createClusterColorMap(clusters: BrainState["graph"]["clusters"]): Record<string, string> {
-  return Object.fromEntries(clusters.map((cluster, index) => [cluster.id, CLIENT_CLUSTER_COLORS[index % CLIENT_CLUSTER_COLORS.length]]));
+function createClusterColorMap(clusters: BrainState["graph"]["clusters"], simulationTheme: SimulationThemeId): Record<string, string> {
+  const colors = SIMULATION_CLUSTER_COLORS[simulationTheme] ?? SIMULATION_CLUSTER_COLORS["fluid-light"];
+  return Object.fromEntries(clusters.map((cluster, index) => [cluster.id, colors[index % colors.length]]));
+}
+
+function isSimulationThemeId(value: string | null): value is SimulationThemeId {
+  return SIMULATION_THEMES.some((theme) => theme.id === value);
 }
 
 function readChatPricing(state: BrainState | null): Array<[string, { inputPerMillion: number; outputPerMillion: number }]> {
