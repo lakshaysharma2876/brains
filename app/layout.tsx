@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Second Brain | Misty Interactive Studios",
-  description: "A 3D vector knowledge-base and AI memory platform for teams."
+  title: "Tony G | Tong's Second Brain",
+  description: "Tong Guan's private AI memory and source-backed knowledge graph."
 };
 
 export const viewport: Viewport = {

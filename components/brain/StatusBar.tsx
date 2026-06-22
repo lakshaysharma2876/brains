@@ -8,19 +8,22 @@ export function StatusBar({
   state,
   latestCost,
   model,
-  showCost = true
+  showCost = true,
+  showModel = true
 }: {
   state: BrainState | null;
   latestCost?: CostEstimate;
   model: string;
   showCost?: boolean;
+  showModel?: boolean;
 }) {
+  const gridClass = showCost ? "md:grid-cols-5" : showModel ? "md:grid-cols-4" : "md:grid-cols-3";
   return (
     <footer className="min-w-0 overflow-hidden border-t border-line bg-black/85 text-xs text-muted">
       <div
         className={[
           "thin-scrollbar flex h-[66px] min-w-0 max-w-full overflow-x-auto md:grid md:overflow-visible",
-          showCost ? "md:grid-cols-5" : "md:grid-cols-4"
+          gridClass
         ].join(" ")}
       >
         <StatusCell
@@ -41,7 +44,7 @@ export function StatusBar({
           value={state ? `${state.stats.clusterCount} clusters` : "Loading"}
           detail={state ? `${state.stats.edgeCount.toLocaleString()} edges` : "Building graph"}
         />
-        <StatusCell icon={<Zap className="h-4 w-4 text-amber" />} label="Model" value={model} detail="Frontier default" />
+        {showModel ? <StatusCell icon={<Zap className="h-4 w-4 text-amber" />} label="Model" value={model} detail="Frontier default" /> : null}
         {showCost ? (
           <StatusCell
             icon={<CircleDollarSign className="h-4 w-4 text-amber" />}

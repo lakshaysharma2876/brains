@@ -64,11 +64,7 @@ export function SourceRail({
           </div>
         ) : null}
 
-        {readOnly ? (
-          <div className="mx-4 mt-4 rounded-md border border-line bg-white/[0.03] px-3 py-4 text-xs leading-5 text-muted">
-            Tong and team can query the private indexed archive. New uploads are handled by Misty outside this shared client view.
-          </div>
-        ) : (
+        {readOnly ? null : (
           <button
             className="mx-4 mt-4 flex min-h-24 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] px-3 text-center text-xs text-muted hover:border-cyan/50 hover:text-mist"
             onClick={() => inputRef.current?.click()}
@@ -80,7 +76,7 @@ export function SourceRail({
         <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto px-3 py-4">
-          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Guan Gmail Export" count={sources.length} active>
+          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Gmail Export" count={sources.length} active>
             {sources.map((source) => (
               <SourceRow key={source.name} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
             ))}

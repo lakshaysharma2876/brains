@@ -36,7 +36,7 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ passphrase })
     });
     if (!response.ok) {
-      setError("That phrase did not unlock Tong Guan AI.");
+      setError("That phrase did not unlock Tony G.");
       return;
     }
     setStatus("authorized");
@@ -58,8 +58,8 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
             <BrainCircuit className="h-5 w-5 text-amber" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold">Tong Guan AI</h1>
-            <p className="text-xs text-muted">Private memory access</p>
+            <h1 className="text-lg font-semibold">Tony G</h1>
+            <p className="text-xs text-muted">Tong&apos;s second brain</p>
           </div>
         </div>
         <label className="mt-5 block">
