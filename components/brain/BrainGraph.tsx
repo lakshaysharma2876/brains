@@ -84,14 +84,14 @@ const GraphScene = memo(function GraphScene({
   return (
     <group ref={group}>
       <points geometry={particleGeometry}>
-        <pointsMaterial size={themeMode === "light" ? 0.052 : 0.064} vertexColors transparent opacity={themeMode === "light" ? 0.7 : 0.86} sizeAttenuation depthWrite={false} />
+        <pointsMaterial size={themeMode === "light" ? 0.038 : 0.052} vertexColors transparent opacity={themeMode === "light" ? 0.58 : 0.78} sizeAttenuation depthWrite={false} />
       </points>
 
       <lineSegments geometry={edgeGeometry}>
-        <lineBasicMaterial color={themeMode === "light" ? "#b9ad98" : "#7a6852"} transparent opacity={themeMode === "light" ? 0.2 : 0.14} />
+        <lineBasicMaterial color={themeMode === "light" ? "#c6b79a" : "#7a6852"} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
       </lineSegments>
       <lineSegments geometry={activeEdgeGeometry}>
-        <lineBasicMaterial ref={activeMaterial} color="#d7a845" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} />
+        <lineBasicMaterial ref={activeMaterial} color="#d7a845" transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
 
       {graph.clusters.map((cluster) => (
@@ -159,8 +159,8 @@ function NodeSphere({
 
   useFrame(({ clock }) => {
     if (mesh.current) {
-      const pulse = active ? 1 + Math.sin(clock.elapsedTime * (processing ? 8 : 5) + node.importance) * (processing ? 0.28 : 0.18) : 1;
-      const drift = active || selected ? 0.16 : 0.055;
+      const pulse = active ? 1 + Math.sin(clock.elapsedTime * (processing ? 8 : 5) + node.importance) * (processing ? 0.2 : 0.12) : 1;
+      const drift = active || selected ? 0.13 : 0.04;
       mesh.current.position.set(
         basePosition.x + Math.sin(clock.elapsedTime * 0.62 + node.importance * 0.003) * drift,
         basePosition.y + Math.cos(clock.elapsedTime * 0.52 + stableHash(node.id) * 0.001) * drift,
@@ -196,6 +196,9 @@ function NodeSphere({
         emissiveIntensity={processing ? (themeMode === "light" ? 0.72 : 2.1) : active || selected ? (themeMode === "light" ? 0.42 : 1.35) : themeMode === "light" ? 0.08 : 0.28}
         roughness={themeMode === "light" ? 0.18 : 0.24}
         metalness={themeMode === "light" ? 0.16 : 0.42}
+        transparent
+        opacity={active || selected ? (themeMode === "light" ? 0.76 : 0.88) : themeMode === "light" ? 0.58 : 0.74}
+        depthWrite={false}
       />
       {active || selected ? <BubbleBloom color={color} radius={radius} processing={Boolean(processing)} themeMode={themeMode} /> : null}
       {active || selected ? <PulseRings color={color} radius={radius} themeMode={themeMode} /> : null}
@@ -221,11 +224,11 @@ function BubbleBloom({ color, radius, processing, themeMode }: { color: string; 
 
   return (
     <>
-      <mesh scale={1.55}>
+      <mesh scale={1.7}>
         <sphereGeometry args={[radius, 24, 24]} />
         <meshBasicMaterial ref={inner} transparent opacity={0.28} blending={THREE.AdditiveBlending} depthWrite={false} />
       </mesh>
-      <mesh scale={2.55}>
+      <mesh scale={3.05}>
         <sphereGeometry args={[radius, 24, 24]} />
         <meshBasicMaterial ref={outer} transparent opacity={0.12} blending={THREE.AdditiveBlending} depthWrite={false} />
       </mesh>
@@ -450,10 +453,10 @@ function NodeLabel({
 
 
 function bubbleRadius(node: GraphNode, emphasized: boolean) {
-  const indexedWeight = Math.log2(Math.max(2, node.importance + 2)) / 9;
-  const bakedSize = Math.max(0.12, node.size) * 0.16;
-  const radius = 0.11 + indexedWeight + bakedSize;
-  return Math.max(0.14, Math.min(emphasized ? 0.98 : 0.78, radius * (emphasized ? 1.08 : 0.9)));
+  const indexedWeight = Math.log2(Math.max(2, node.importance + 2)) / 16;
+  const bakedSize = Math.max(0.08, node.size) * 0.085;
+  const radius = 0.075 + indexedWeight + bakedSize;
+  return Math.max(0.08, Math.min(emphasized ? 0.54 : 0.4, radius * (emphasized ? 1.05 : 0.86)));
 }
 
 function graphTheme(themeMode: "dark" | "light") {
@@ -510,7 +513,7 @@ function createParticleGeometry(
         activation: undefined
       };
       const hash = stableHash(`${cluster.id}:${index}`);
-      const radius = 2.8 + ((hash >>> 4) % 1000) / 78;
+      const radius = 2.35 + ((hash >>> 4) % 1000) / 86;
       const angle = ((hash % 360) / 360) * Math.PI * 2;
       const vertical = (((hash >>> 14) % 1000) / 1000 - 0.5) * 7.2;
       const activation = anchor.activation ?? 0;
@@ -547,7 +550,19 @@ function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: b
     if (!source || !target) {
       continue;
     }
-    positions.push(source.x, source.y, source.z, target.x, target.y, target.z);
+    const hash = stableHash(`${edge.source}:${edge.target}:${edge.type}`);
+    const spread = ((hash >>> 10) % 1000) / 1000 - 0.5;
+    const dx = target.x - source.x;
+    const dz = target.z - source.z;
+    const flatLength = Math.hypot(dx, dz) || 1;
+    const perpX = -dz / flatLength;
+    const perpZ = dx / flatLength;
+    const bend = (edge.type === "query" ? 3.4 : 1.45) * spread;
+    const lift = (((hash >>> 20) % 1000) / 1000 - 0.5) * (edge.type === "query" ? 2.6 : 1.35);
+    const midX = (source.x + target.x) / 2 + perpX * bend;
+    const midY = (source.y + target.y) / 2 + lift;
+    const midZ = (source.z + target.z) / 2 + perpZ * bend;
+    positions.push(source.x, source.y, source.z, midX, midY, midZ, midX, midY, midZ, target.x, target.y, target.z);
   }
 
   const geometry = new THREE.BufferGeometry();

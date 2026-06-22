@@ -48,7 +48,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [shareCopied, setShareCopied] = useState(false);
   const [sourceRailOpen, setSourceRailOpen] = useState(true);
   const [chatExpanded, setChatExpanded] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
 
@@ -336,7 +336,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           />
           {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
         </section>
-        <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
+        <aside className="brain-side flex min-h-0 flex-col border-l border-line bg-panel/95">
           <ChatPanel
             assistantName={clientMode ? "Tony G" : "Second Brain"}
             expanded={chatExpanded}
@@ -346,7 +346,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}
           />
-          <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />
+          {chatExpanded ? null : <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />}
         </aside>
       </section>
 
