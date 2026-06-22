@@ -28,7 +28,7 @@ export function BrainGraph(props: BrainGraphProps) {
   return (
     <Canvas
       className="h-full w-full"
-      camera={{ position: [0, 22, 46], fov: 48, near: 0.1, far: 200 }}
+      camera={{ position: [0, 24, 62], fov: 50, near: 0.1, far: 220 }}
       dpr={[1, 1.6]}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true }}
     >
@@ -39,7 +39,7 @@ export function BrainGraph(props: BrainGraphProps) {
       <pointLight position={[10, 20, 18]} intensity={props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
       <pointLight position={[-18, 4, -14]} intensity={props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
       <GraphScene {...props} graph={graph} />
-      <OrbitControls enableDamping dampingFactor={0.08} rotateSpeed={0.35} zoomSpeed={0.7} minDistance={12} maxDistance={78} />
+      <OrbitControls enableDamping dampingFactor={0.08} rotateSpeed={0.35} zoomSpeed={0.7} minDistance={12} maxDistance={96} />
     </Canvas>
   );
 }
