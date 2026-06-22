@@ -17,7 +17,8 @@ export default defineConfig({
       BRAIN_INDEX_URL: "",
       OPENAI_BRAIN_INDEX_FILE_ID: "",
       OPENAI_VECTOR_STORE_ID: "",
-      OPENAI_API_KEY: ""
+      OPENAI_API_KEY: "",
+      ENABLE_MISTY_OWNER_PORTAL: "1"
     }
   },
   use: {

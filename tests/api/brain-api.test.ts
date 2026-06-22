@@ -5,7 +5,10 @@ import { POST as queryBrain } from "@/app/api/brain/query/route";
 import { GET as getNode } from "@/app/api/brain/node/[id]/route";
 import { GET as exportDataset } from "@/app/api/brain/export/route";
 import { GET as getSkills, POST as updateSkills } from "@/app/api/brain/skills/route";
+import { createTongAuthToken } from "@/lib/server/client-auth";
 import { resetBrainStoreForTests } from "@/lib/server/store";
+
+const AUTH_COOKIE = `tong_client_auth=${createTongAuthToken()}`;
 
 describe("brain API routes", () => {
   beforeEach(() => {
@@ -16,8 +19,16 @@ describe("brain API routes", () => {
     resetBrainStoreForTests();
   });
 
+  it("requires the Tong client passphrase cookie", async () => {
+    const response = await getState(new Request("http://localhost/api/brain/state"));
+    const json = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(json.error).toContain("Passphrase");
+  });
+
   it("returns an unindexed Tong Dats state with no synthetic memories", async () => {
-    const response = await getState();
+    const response = await getState(authedRequest("http://localhost/api/brain/state"));
     const json = await response.json();
 
     expect(response.status).toBe(200);
@@ -33,7 +44,7 @@ describe("brain API routes", () => {
 
   it("imports text-like content into a temporary index and rebuilds the graph", async () => {
     const response = await importSource(
-      new Request("http://localhost/api/brain/import", {
+      authedRequest("http://localhost/api/brain/import", {
         method: "POST",
         body: JSON.stringify({
           name: "new-note.txt",
@@ -56,7 +67,7 @@ describe("brain API routes", () => {
   it("deduplicates repeated imports by document id", async () => {
     const request = () =>
       importSource(
-        new Request("http://localhost/api/brain/import", {
+        authedRequest("http://localhost/api/brain/import", {
           method: "POST",
           body: JSON.stringify({
             name: "duplicate-note.txt",
@@ -77,7 +88,7 @@ describe("brain API routes", () => {
 
   it("refuses memory answers until the real corpus is indexed", async () => {
     const response = await queryBrain(
-      new Request("http://localhost/api/brain/query", {
+      authedRequest("http://localhost/api/brain/query", {
         method: "POST",
         body: JSON.stringify({ question: "Who is Tong Guan?" }),
         headers: { "content-type": "application/json" }
@@ -94,7 +105,7 @@ describe("brain API routes", () => {
 
   it("returns node details by id", async () => {
     await importSource(
-      new Request("http://localhost/api/brain/import", {
+      authedRequest("http://localhost/api/brain/import", {
         method: "POST",
         body: JSON.stringify({
           name: "node-note.txt",
@@ -106,9 +117,9 @@ describe("brain API routes", () => {
         headers: { "content-type": "application/json" }
       })
     );
-    const state = await (await getState()).json();
+    const state = await (await getState(authedRequest("http://localhost/api/brain/state"))).json();
     const nodeId = state.graph.nodes[0].id;
-    const response = await getNode(new Request(`http://localhost/api/brain/node/${encodeURIComponent(nodeId)}`), {
+    const response = await getNode(authedRequest(`http://localhost/api/brain/node/${encodeURIComponent(nodeId)}`), {
       params: Promise.resolve({ id: encodeURIComponent(nodeId) })
     });
     const json = await response.json();
@@ -120,7 +131,7 @@ describe("brain API routes", () => {
 
   it("exports RAG and fine-tuning datasets", async () => {
     await importSource(
-      new Request("http://localhost/api/brain/import", {
+      authedRequest("http://localhost/api/brain/import", {
         method: "POST",
         body: JSON.stringify({
           name: "export-note.txt",
@@ -130,8 +141,8 @@ describe("brain API routes", () => {
         headers: { "content-type": "application/json" }
       })
     );
-    const ragResponse = await exportDataset(new Request("http://localhost/api/brain/export?format=rag"));
-    const fineTuneResponse = await exportDataset(new Request("http://localhost/api/brain/export?format=finetune"));
+    const ragResponse = await exportDataset(authedRequest("http://localhost/api/brain/export?format=rag"));
+    const fineTuneResponse = await exportDataset(authedRequest("http://localhost/api/brain/export?format=finetune"));
 
     expect(ragResponse.status).toBe(200);
     expect(await ragResponse.text()).toContain("expected_chunk_id");
@@ -140,16 +151,22 @@ describe("brain API routes", () => {
 
   it("updates skills.md style memory instructions", async () => {
     const update = await updateSkills(
-      new Request("http://localhost/api/brain/skills", {
+      authedRequest("http://localhost/api/brain/skills", {
         method: "POST",
         body: JSON.stringify({ markdown: "# Follow Up\nAlways include owner and due date." }),
         headers: { "content-type": "application/json" }
       })
     );
-    const get = await getSkills();
+    const get = await getSkills(authedRequest("http://localhost/api/brain/skills"));
     const json = await get.json();
 
     expect(update.status).toBe(200);
     expect(json.skills[0].name).toBe("Follow Up");
   });
 });
+
+function authedRequest(input: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("cookie", AUTH_COOKIE);
+  return new Request(input, { ...init, headers });
+}

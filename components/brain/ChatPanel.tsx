@@ -1,16 +1,20 @@
 "use client";
 
 import { FormEvent, Fragment, useState } from "react";
-import { Loader2, MessageSquarePlus, Send, Sparkles } from "lucide-react";
+import { Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from "lucide-react";
 import type { ChatMessage } from "./types";
 
 export function ChatPanel({
+  expanded,
   messages,
+  onExpandedChange,
   pending,
   onSubmit,
   onNewChat
 }: {
+  expanded: boolean;
   messages: ChatMessage[];
+  onExpandedChange: (expanded: boolean) => void;
   pending: boolean;
   onSubmit: (question: string) => void;
   onNewChat: () => void;
@@ -28,23 +32,33 @@ export function ChatPanel({
   }
 
   return (
-    <section className="flex h-[58%] min-h-0 flex-col border-b border-line">
+    <section className={["flex min-h-0 flex-col border-b border-line", expanded ? "h-[72%]" : "h-[58%]"].join(" ")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           <Sparkles className="h-4 w-4 text-bio" />
           Ask the brain
         </div>
-        <button
-          className="flex h-8 items-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
-          onClick={() => {
-            setQuestion("");
-            onNewChat();
-          }}
-          type="button"
-        >
-          <MessageSquarePlus className="h-4 w-4" />
-          New
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            aria-label={expanded ? "Collapse chat" : "Expand chat"}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+            onClick={() => onExpandedChange(!expanded)}
+            type="button"
+          >
+            {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+          <button
+            className="flex h-8 items-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
+            onClick={() => {
+              setQuestion("");
+              onNewChat();
+            }}
+            type="button"
+          >
+            <MessageSquarePlus className="h-4 w-4" />
+            New
+          </button>
+        </div>
       </div>
 
       <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-auto px-4 py-4">

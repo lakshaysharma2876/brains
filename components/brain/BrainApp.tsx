@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, Check, Database, Download, Network, Settings, Share2, Sparkles } from "lucide-react";
+import { BrainCircuit, Check, Database, Download, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -45,6 +45,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [importPending, setImportPending] = useState(false);
   const [selectedModel, setSelectedModel] = useState<ChatModel>("gpt-5.5");
   const [shareCopied, setShareCopied] = useState(false);
+  const [sourceRailOpen, setSourceRailOpen] = useState(true);
+  const [chatExpanded, setChatExpanded] = useState(false);
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
 
@@ -209,6 +211,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_104px] overflow-hidden bg-void text-mist">
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
         <div className="flex min-w-0 flex-1 items-center gap-3">
+          <button
+            aria-label={sourceRailOpen ? "Hide sources" : "Show sources"}
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist md:flex"
+            onClick={() => setSourceRailOpen((current) => !current)}
+            type="button"
+          >
+            {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+          </button>
           <div className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-white/5">
             <BrainCircuit className="h-5 w-5 text-bio" />
           </div>
@@ -267,7 +277,13 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         </div>
       </header>
 
-      <section className="brain-workspace min-h-0">
+      <section
+        className={[
+          "brain-workspace min-h-0",
+          sourceRailOpen ? "" : "source-collapsed",
+          chatExpanded ? "chat-expanded" : ""
+        ].join(" ")}
+      >
         <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
         <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
           <GraphChrome
@@ -294,7 +310,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           />
           {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
           <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
-            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">spectrum</span>
+            Memory: <span className="text-amber">brass</span> / Signal: <span className="text-cyan">teal</span>
             {clientMode ? null : (
               <>
                 {" "}
@@ -304,7 +320,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           </div>
         </section>
         <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
-          <ChatPanel messages={messages} pending={queryPending} onSubmit={(question) => void handleQuery(question)} onNewChat={() => void handleNewChat()} />
+          <ChatPanel
+            expanded={chatExpanded}
+            messages={messages}
+            onExpandedChange={setChatExpanded}
+            pending={queryPending}
+            onSubmit={(question) => void handleQuery(question)}
+            onNewChat={() => void handleNewChat()}
+          />
           <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />
         </aside>
       </section>

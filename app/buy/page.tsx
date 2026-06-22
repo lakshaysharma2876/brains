@@ -1,9 +1,14 @@
 import { ArrowRight, BrainCircuit, Check, Database, LockKeyhole, Mail, Network, ServerCog } from "lucide-react";
 import Image from "next/image";
+import { notFound } from "next/navigation";
 import { CLIENT_PACKAGES } from "@/lib/admin/client-registry";
 import { TrainingRequestForm } from "@/components/marketing/TrainingRequestForm";
 
 export default function BuyPage() {
+  if (process.env.ENABLE_MISTY_OWNER_PORTAL !== "1") {
+    notFound();
+  }
+
   return (
     <main className="h-dvh overflow-y-auto bg-void text-mist">
       <header className="sticky top-0 z-20 border-b border-line bg-black/75 backdrop-blur-xl">
