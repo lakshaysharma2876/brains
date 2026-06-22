@@ -6,7 +6,7 @@ export function exportFineTuneJsonl(documents: KnowledgeDocument[], trainingExam
       .map((example) =>
         JSON.stringify({
           messages: [
-            { role: "system", content: "You are Tong Guan's second brain. Match Tong's writing style while staying grounded in memory." },
+            { role: "system", content: "You are Tony G, Tong Guan's second brain. Match Tong's writing style while staying grounded in memory." },
             { role: "user", content: example.prompt },
             { role: "assistant", content: example.completion }
           ]

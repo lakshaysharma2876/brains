@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, Check, Database, Download, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles } from "lucide-react";
+import { BrainCircuit, Check, Database, Download, Moon, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles, Sun } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -22,13 +22,14 @@ const CLIENT_PATH = "/client/tong";
 
 type AppMode = "admin" | "client";
 type ViewMode = "graph" | "datasets" | "cost";
+type ThemeMode = "dark" | "light";
 
 const initialMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "assistant",
     content:
-      "Loading Tong Guan's private email memory. Once the corpus state is online, ask about projects, Do What U Luv, operations, people, finance, or decisions from the archive."
+      "Tony G is loading Tong's private memory. Ask about projects, Do What U Luv, operations, people, finance, or decisions from the archive."
   }
 ];
 
@@ -47,12 +48,24 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [shareCopied, setShareCopied] = useState(false);
   const [sourceRailOpen, setSourceRailOpen] = useState(true);
   const [chatExpanded, setChatExpanded] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
 
   useEffect(() => {
     void refreshState();
   }, []);
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem("tony-g-theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      setThemeMode(savedTheme);
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-theme", themeMode);
+  }, [themeMode]);
 
   useEffect(() => {
     if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
@@ -87,6 +100,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
 
   const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
   const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
+  const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? []), [state?.graph.clusters]);
 
   async function refreshState() {
     const response = await fetch("/api/brain/state", { cache: "no-store" });
@@ -208,7 +222,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }
 
   return (
-    <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_104px] overflow-hidden bg-void text-mist">
+    <main data-theme={themeMode} className="brain-shell grid h-dvh w-dvw grid-rows-[52px_1fr_104px] overflow-hidden bg-void text-mist">
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <button
@@ -223,10 +237,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             <BrainCircuit className="h-5 w-5 text-bio" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{clientMode ? "Tong Guan AI" : "Second Brain"}</div>
-            <div className="hidden truncate text-[11px] text-muted sm:block">
-              {clientMode ? "Private team chatbot / Tong Dats" : "Misty Interactive Studios Inc / Tong Dats"}
-            </div>
+            <div className="truncate text-sm font-semibold">{clientMode ? "Tony G" : "Second Brain"}</div>
+            <div className="hidden truncate text-[11px] text-muted sm:block">{clientMode ? "Tong's second brain" : "Misty Interactive Studios Inc / Tong Dats"}</div>
           </div>
         </div>
         <nav className="hidden items-center gap-1 text-xs text-muted md:flex">
@@ -247,24 +259,36 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         </nav>
         <div className="flex shrink-0 items-center gap-2">
           <button
-            className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-bio/40 lg:flex"
-            onClick={() => void handleCopyClientLink()}
+            aria-label={themeMode === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist"
+            onClick={() => setThemeMode((current) => (current === "dark" ? "light" : "dark"))}
             type="button"
           >
-            {shareCopied ? <Check className="h-4 w-4 text-bio" /> : <Share2 className="h-4 w-4" />}
-            {shareCopied ? "Copied" : "Client link"}
+            {themeMode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
-          <select
-            className="h-8 w-[116px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none"
-            value={selectedModel}
-            onChange={(event) => setSelectedModel(event.target.value as ChatModel)}
-          >
-            {CHAT_MODELS.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
-          </select>
+          {clientMode ? null : (
+            <button
+              className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-bio/40 lg:flex"
+              onClick={() => void handleCopyClientLink()}
+              type="button"
+            >
+              {shareCopied ? <Check className="h-4 w-4 text-bio" /> : <Share2 className="h-4 w-4" />}
+              {shareCopied ? "Copied" : "Client link"}
+            </button>
+          )}
+          {clientMode ? null : (
+            <select
+              className="h-8 w-[116px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none"
+              value={selectedModel}
+              onChange={(event) => setSelectedModel(event.target.value as ChatModel)}
+            >
+              {CHAT_MODELS.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+            </select>
+          )}
           {clientMode ? null : (
             <a
               href="/api/brain/export?format=rag"
@@ -289,8 +313,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           <GraphChrome
             state={state}
             clusterFilter={clusterFilter}
+            clusterColors={clusterColors}
             onClusterFilter={setClusterFilter}
-            viewMode={viewMode}
             processing={queryPending}
           />
           {state && state.stats.chunkCount === 0 ? (
@@ -306,21 +330,15 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             activeNodeIds={visibleActiveNodeIds}
             selectedNodeId={selectedNodeId}
             processing={queryPending}
+            themeMode={themeMode}
+            clusterColors={clusterColors}
             onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
           />
           {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
-          <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
-            Memory: <span className="text-amber">brass</span> / Signal: <span className="text-cyan">teal</span>
-            {clientMode ? null : (
-              <>
-                {" "}
-                / Cost:<span className="text-amber"> estimated</span>
-              </>
-            )}
-          </div>
         </section>
         <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
           <ChatPanel
+            assistantName={clientMode ? "Tony G" : "Second Brain"}
             expanded={chatExpanded}
             messages={messages}
             onExpandedChange={setChatExpanded}
@@ -332,7 +350,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         </aside>
       </section>
 
-      <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost={!clientMode} />
+      <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost={!clientMode} showModel={!clientMode} />
       {skillPanelOpen ? (
         <SkillManager
           skills={state?.skills ?? []}
@@ -373,14 +391,14 @@ function TopNavItem({
 function GraphChrome({
   state,
   clusterFilter,
+  clusterColors,
   onClusterFilter,
-  viewMode,
   processing
 }: {
   state: BrainState | null;
   clusterFilter: string;
+  clusterColors: Record<string, string>;
   onClusterFilter: (clusterId: string) => void;
-  viewMode: ViewMode;
   processing: boolean;
 }) {
   const clusters = state?.graph.clusters ?? [];
@@ -388,16 +406,9 @@ function GraphChrome({
     <div className="absolute left-4 right-4 top-4 z-10 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
-          {state
-            ? `${state.stats.visualNodeCount.toLocaleString()} visual nodes / ${state.stats.chunkCount.toLocaleString()} embedded chunks`
-            : "Loading graph"}
+          {state ? `${state.stats.clusterCount} clusters / ${state.stats.chunkCount.toLocaleString()} memories` : "Loading"}
         </div>
-        <button className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-mist backdrop-blur-xl" type="button">
-          3D
-        </button>
-        <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
-          {processing ? <span className="text-bio">Retrieving memories...</span> : viewModeLabel(viewMode)}
-        </div>
+        {processing ? <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-bio backdrop-blur-xl">Searching</div> : null}
       </div>
       <div className="thin-scrollbar flex max-w-full gap-2 overflow-x-auto rounded-md border border-line bg-black/55 p-1 backdrop-blur-xl">
         <FilterChip active={clusterFilter === "all"} label="All clusters" count={state?.stats.clusterCount ?? 0} onClick={() => onClusterFilter("all")} />
@@ -407,7 +418,7 @@ function GraphChrome({
             active={clusterFilter === cluster.id}
             label={cluster.label}
             count={cluster.nodeIds.length}
-            color={cluster.color}
+            color={clusterColors[cluster.id] ?? cluster.color}
             onClick={() => onClusterFilter(cluster.id)}
           />
         ))}
@@ -551,9 +562,9 @@ function createWelcomeMessage(state: BrainState, clientMode: boolean): ChatMessa
     role: "assistant",
     content: state.corpus.realEmailCorpusIndexed
       ? clientMode
-        ? `Tong Guan's private AI memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask a question and the graph will highlight the memories being used.`
+        ? `Hi, I'm Tony G, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories and show the source bubbles behind each answer.`
         : `Tong Dats memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask about decisions, projects, Do What U Luv, people, operations, finance, travel, or legal context.`
-      : "No Tong Guan corpus index is loaded yet. I will not answer memory questions until a real brain index is connected."
+      : "Tony G does not have the indexed memory loaded yet."
   };
 }
 
@@ -613,14 +624,10 @@ function hasQueryNode(graph: SemanticGraph | ActivatedGraph): graph is Activated
   return "queryNode" in graph && Boolean(graph.queryNode);
 }
 
-function viewModeLabel(mode: ViewMode): string {
-  if (mode === "datasets") {
-    return "Dataset view";
-  }
-  if (mode === "cost") {
-    return "Cost view";
-  }
-  return "Graph view";
+const CLIENT_CLUSTER_COLORS = ["#1f8f86", "#ca7a2a", "#5370c6", "#d2a83e", "#7b9650", "#c54f33", "#7d6ca8", "#5f7782", "#a05d8a", "#3e8cbd"] as const;
+
+function createClusterColorMap(clusters: BrainState["graph"]["clusters"]): Record<string, string> {
+  return Object.fromEntries(clusters.map((cluster, index) => [cluster.id, CLIENT_CLUSTER_COLORS[index % CLIENT_CLUSTER_COLORS.length]]));
 }
 
 function readChatPricing(state: BrainState | null): Array<[string, { inputPerMillion: number; outputPerMillion: number }]> {

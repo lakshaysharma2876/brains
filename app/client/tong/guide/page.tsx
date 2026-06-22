@@ -10,7 +10,7 @@ export default function TongGuidePage() {
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-3">
           <a className="flex items-center gap-2 text-sm text-muted hover:text-mist" href="/client/tong">
             <ArrowLeft className="h-4 w-4" />
-            Back to Tong Guan AI
+            Back to Tony G
           </a>
           <div className="flex items-center gap-2 text-sm font-semibold">
             <BrainCircuit className="h-4 w-4 text-bio" />
@@ -20,14 +20,14 @@ export default function TongGuidePage() {
       </header>
 
       <article className="mx-auto max-w-5xl px-5 py-10">
-        <h1 className="text-4xl font-semibold tracking-normal">How to use Tong Guan AI</h1>
+        <h1 className="text-4xl font-semibold tracking-normal">How to use Tony G</h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-          Tong Guan AI is a private Second Brain trained on the indexed email archive. Use it to ask questions, inspect source memories, and explore
-          the 3D knowledge graph.
+          Tony G is Tong&apos;s private second brain trained on the indexed email archive. Use it to ask questions, inspect source memories, and explore
+          the knowledge graph.
         </p>
 
         <Image
-          alt="Tong Guan AI graph, sources, chat, and memory inspector"
+          alt="Tony G graph, sources, chat, and memory inspector"
           className="mt-8 rounded-md border border-line shadow-glow"
           height={920}
           priority

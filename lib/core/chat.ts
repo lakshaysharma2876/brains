@@ -49,7 +49,7 @@ export function createChatResponse({ question, documents, chunks, graph, model =
   const topScore = retrievals[0]?.score ?? 0;
   if (topScore < MIN_STRONG_RETRIEVAL_SCORE) {
     const answer =
-      "That is not indexed in the loaded Tong Guan memory yet. The real email corpus needs a stronger retrieved source match before I can answer from memory.";
+      "That answer is not indexed strongly enough in Tony G's source memories yet. Ask with a name, project, or date, or request a new training update.";
     const graphForNoMatch = activateGraphForQuery(graph, chunks, question, 0);
     return {
       answer,
@@ -108,7 +108,7 @@ function synthesizeAnswer(question: string, citations: ChatCitation[]): string {
 
   return [
     `The strongest memory is "${top.title}", which connects to ${top.sourceName} with ${(top.score * 100).toFixed(0)}% semantic relevance.`,
-    `For ${question}, the Second Brain found ${citations.length} relevant memories${supporting ? ` across ${supporting}` : ""}.`,
+    `For ${question}, Tony G found ${citations.length} relevant memories${supporting ? ` across ${supporting}` : ""}.`,
     actionSentence ? `Key signal: ${actionSentence.trim()}` : `Key signal: ${top.excerpt}`,
     "The highlighted graph nodes show where this answer came from so the team can inspect the source trail."
   ].join(" ");

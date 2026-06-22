@@ -16,7 +16,7 @@ test("renders a nonblank graph and activates nodes from an imported source", asy
 
   await page.goto("/");
 
-  await expect(page.getByText("Tong Guan AI").first()).toBeVisible();
+  await expect(page.getByText("Tony G").first()).toBeVisible();
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => screenshotHasLitPixels(canvas), { timeout: 30_000 }).toBe(true);
@@ -33,18 +33,22 @@ test("client share view exposes chat, sources, datasets, filters, and new chat w
   await unlockTong(page);
   await page.goto("/client/tong");
 
-  await expect(page.getByText("Tong Guan AI").first()).toBeVisible();
-  await expect(page.getByText("Tong Guan Gmail Export").first()).toBeVisible();
+  await expect(page.getByText("Tony G").first()).toBeVisible();
+  await expect(page.getByText("Gmail Export").first()).toBeVisible();
   await expect(page.getByPlaceholder("Ask about indexed email memory...")).toBeVisible();
   await expect(page.getByRole("button", { name: /All clusters/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cost" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Client link" })).toHaveCount(0);
   await expect(page.getByText("Estimated total")).toHaveCount(0);
   await expect(page.getByText(/Drop or import/i)).toHaveCount(0);
 
   await page.getByLabel("Hide sources").click();
-  await expect(page.getByText("Tong Guan Gmail Export").first()).toBeHidden();
+  await expect(page.getByText("Gmail Export").first()).toBeHidden();
   await page.getByLabel("Show sources").click();
-  await expect(page.getByText("Tong Guan Gmail Export").first()).toBeVisible();
+  await expect(page.getByText("Gmail Export").first()).toBeVisible();
+
+  await page.getByLabel("Switch to light theme").click();
+  await expect(page.locator(".brain-shell")).toHaveAttribute("data-theme", "light");
 
   await page.getByLabel("Expand chat").click();
   await expect(page.getByLabel("Collapse chat")).toBeVisible();
@@ -105,7 +109,7 @@ test("client guide renders simple instructions", async ({ page }, testInfo) => {
   await unlockTong(page);
   await page.goto("/client/tong/guide");
 
-  await expect(page.getByRole("heading", { name: "How to use Tong Guan AI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How to use Tony G" })).toBeVisible();
   await expect(page.getByText("Ask a question")).toBeVisible();
   await expect(page.getByText("Request new training")).toBeVisible();
   await expect(page.getByText("krishna@themisty.com")).toBeVisible();
@@ -115,10 +119,10 @@ test("Tong client route requires the passphrase before loading memory", async ({
   test.skip(testInfo.project.name !== "desktop", "Auth smoke test only needs one viewport.");
   await page.goto("/client/tong");
 
-  await expect(page.getByText("Private memory access")).toBeVisible();
+  await expect(page.getByText("Tong's second brain")).toBeVisible();
   await page.getByPlaceholder("Passphrase").fill("I dont even know");
   await page.getByRole("button", { name: "Unlock" }).click();
-  await expect(page.getByText("Tong Guan Gmail Export").first()).toBeVisible();
+  await expect(page.getByText("Gmail Export").first()).toBeVisible();
 });
 
 async function screenshotHasLitPixels(locator: import("@playwright/test").Locator) {

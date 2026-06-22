@@ -1,18 +1,18 @@
-# Tong Guan AI Second Brain - Client Guide
+# Tony G Client Guide
 
-This guide shows Tong and team how to use the private Second Brain app.
+This guide shows Tong and team how to use Tony G, Tong's private second brain.
 
 ## 1. Open the private link
 
 Go to the client link provided by Misty.
 
-![Tong Guan AI home screen](screenshots/tong-guide-home.png)
+![Tony G home screen](screenshots/tong-guide-home.png)
 
 You will see four main areas:
 
 - **Sources** on the left: the indexed email archive and source folders.
 - **3D graph** in the center: bubbles and clusters showing the private memory map.
-- **Ask the brain** on the right: the chat window.
+- **Tony G** on the right: the chat window.
 - **Memory inspector** under the chat: details for selected memories.
 
 ## 2. Ask a question

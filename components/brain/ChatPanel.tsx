@@ -5,6 +5,7 @@ import { Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from
 import type { ChatMessage } from "./types";
 
 export function ChatPanel({
+  assistantName,
   expanded,
   messages,
   onExpandedChange,
@@ -12,6 +13,7 @@ export function ChatPanel({
   onSubmit,
   onNewChat
 }: {
+  assistantName: string;
   expanded: boolean;
   messages: ChatMessage[];
   onExpandedChange: (expanded: boolean) => void;
@@ -34,9 +36,12 @@ export function ChatPanel({
   return (
     <section className={["flex min-h-0 flex-col border-b border-line", expanded ? "h-[72%]" : "h-[58%]"].join(" ")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-medium">
-          <Sparkles className="h-4 w-4 text-bio" />
-          Ask the brain
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Sparkles className="h-4 w-4 text-bio" />
+            {assistantName}
+          </div>
+          <div className="text-[11px] text-muted">Ask Tong&apos;s memory</div>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -63,13 +68,13 @@ export function ChatPanel({
 
       <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-auto px-4 py-4">
         {messages.map((message) => (
-          <MessageArticle key={message.id} message={message} />
+          <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}
         {pending ? (
           <div className="rounded-md border border-bio/25 bg-bio/[0.04] p-3 text-xs text-muted shadow-[0_0_34px_rgba(114,255,106,0.09)]">
             <div className="flex items-center gap-2 text-mist">
               <Loader2 className="h-4 w-4 animate-spin text-bio" />
-              Retrieving source memories and lighting active clusters...
+              Tony G is searching source memories...
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
               <div className="h-full w-1/2 animate-[retrieval-scan_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-cyan via-bio to-amber" />
@@ -98,16 +103,18 @@ export function ChatPanel({
   );
 }
 
-function MessageArticle({ message }: { message: ChatMessage }) {
+function MessageArticle({ assistantName, message }: { assistantName: string; message: ChatMessage }) {
+  const assistant = message.role === "assistant";
   return (
-    <article
-      className={
-        message.role === "user"
-          ? "ml-8 rounded-md bg-white/[0.08] p-3 text-sm"
-          : "rounded-md border border-line bg-black/25 p-3 text-sm"
-      }
-    >
-      <FormattedMessage content={message.content} />
+    <article className={assistant ? "flex gap-3 rounded-md border border-line bg-black/25 p-3 text-sm" : "ml-10 rounded-md bg-white/[0.08] p-3 text-sm"}>
+      {assistant ? (
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-bio/25 bg-bio/10 text-[11px] font-semibold text-bio">
+          TG
+        </div>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        {assistant ? <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.08em] text-muted">{assistantName}</div> : null}
+        <FormattedMessage content={message.content} />
       {message.citations?.length ? (
         <div className="mt-3 space-y-2 border-t border-line pt-3">
           <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.08em] text-muted">
@@ -125,6 +132,7 @@ function MessageArticle({ message }: { message: ChatMessage }) {
           ))}
         </div>
       ) : null}
+      </div>
     </article>
   );
 }
@@ -170,7 +178,7 @@ function renderInline(text: string) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
-        <strong key={`${part}-${index}`} className="font-semibold text-white">
+        <strong key={`${part}-${index}`} className="font-semibold text-mist">
           {part.slice(2, -2)}
         </strong>
       );
