@@ -107,11 +107,11 @@ button {
 }
 
 .brain-workspace.chat-expanded {
-  grid-template-columns: 296px minmax(0, 0.78fr) minmax(500px, 38vw);
+  grid-template-columns: 296px minmax(0, 1fr) clamp(440px, 42vw, 620px);
 }
 
 .brain-workspace.source-collapsed.chat-expanded {
-  grid-template-columns: minmax(0, 0.78fr) minmax(540px, 42vw);
+  grid-template-columns: minmax(0, 1fr) clamp(460px, 44vw, 660px);
 }
 
 .brain-workspace.source-collapsed .brain-source {
@@ -121,6 +121,11 @@ button {
 .brain-source,
 .brain-side {
   min-width: 0;
+}
+
+.brain-workspace.chat-expanded .brain-side {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .line-clamp-2 {
@@ -162,7 +167,7 @@ button {
   .brain-workspace.chat-expanded,
   .brain-workspace.source-collapsed.chat-expanded,
   .brain-workspace.source-collapsed {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 42vw);
   }
 
   .brain-source {
@@ -184,7 +189,7 @@ button {
   .brain-workspace.source-collapsed.chat-expanded,
   .brain-workspace.source-collapsed {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 44%) minmax(360px, 56%);
+    grid-template-rows: minmax(0, 36%) minmax(390px, 64%);
   }
 
   .brain-side {

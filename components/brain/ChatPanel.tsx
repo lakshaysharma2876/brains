@@ -34,7 +34,7 @@ export function ChatPanel({
   }
 
   return (
-    <section className={["flex min-h-0 flex-col border-b border-line", expanded ? "h-[72%]" : "h-[58%]"].join(" ")}>
+    <section className={["flex min-h-0 min-w-0 flex-col border-b border-line", expanded ? "h-full border-b-0" : "h-[58%]"].join(" ")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold">

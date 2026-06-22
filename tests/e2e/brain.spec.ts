@@ -47,11 +47,17 @@ test("client share view exposes chat, sources, datasets, filters, and new chat w
   await page.getByLabel("Show sources").click();
   await expect(page.getByText("Gmail Export").first()).toBeVisible();
 
+  await expect(page.locator(".brain-shell")).toHaveAttribute("data-theme", "light");
+  await page.getByLabel("Switch to dark theme").click();
+  await expect(page.locator(".brain-shell")).toHaveAttribute("data-theme", "dark");
   await page.getByLabel("Switch to light theme").click();
   await expect(page.locator(".brain-shell")).toHaveAttribute("data-theme", "light");
 
   await page.getByLabel("Expand chat").click();
   await expect(page.getByLabel("Collapse chat")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    .toBe(true);
 
   await page.getByRole("button", { name: "Datasets" }).click();
   await expect(page.getByText("Real source files, visual sample, and cluster labels.")).toBeVisible();
