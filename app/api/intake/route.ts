@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isOwnerPortalEnabled } from "@/lib/admin/owner-portal";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,9 @@ interface IntakePayload {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isOwnerPortalEnabled()) {
+    return NextResponse.json({ error: "Owner portal is disabled on this deployment." }, { status: 404 });
+  }
   const payload = (await request.json()) as IntakePayload;
   const requestId = `brain-${Date.now().toString(36)}`;
   const subject = encodeURIComponent(`Second Brain request ${requestId}`);

@@ -29,10 +29,12 @@ export function BrainGraph(props: BrainGraphProps) {
       dpr={[1, 1.6]}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true }}
     >
-      <color attach="background" args={["#050607"]} />
-      <fog attach="fog" args={["#050607", 42, 92]} />
-      <ambientLight intensity={0.85} />
-      <pointLight position={[10, 20, 18]} intensity={12} color="#66f5ff" />
+      <color attach="background" args={["#070604"]} />
+      <fog attach="fog" args={["#120d08", 38, 92]} />
+      <ambientLight intensity={0.7} />
+      <hemisphereLight color="#d7a845" groundColor="#24302d" intensity={0.7} />
+      <pointLight position={[10, 20, 18]} intensity={10} color="#d7a845" />
+      <pointLight position={[-18, 4, -14]} intensity={7} color="#2fb3a6" />
       <GraphScene {...props} graph={graph} />
       <OrbitControls enableDamping dampingFactor={0.08} rotateSpeed={0.35} zoomSpeed={0.7} minDistance={12} maxDistance={78} />
     </Canvas>
@@ -64,7 +66,7 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
     }
     if (activeMaterial.current) {
       activeMaterial.current.opacity = (processing ? 0.58 : 0.42) + Math.sin(clock.elapsedTime * (processing ? 7 : 4)) * 0.18;
-      activeMaterial.current.color.setHSL((clock.elapsedTime * 0.18) % 1, 0.94, 0.62);
+      activeMaterial.current.color.set(dieselSignalColor(clock.elapsedTime * 0.16));
     }
   });
 
@@ -75,10 +77,10 @@ const GraphScene = memo(function GraphScene({ graph, activeNodeIds, selectedNode
       </points>
 
       <lineSegments geometry={edgeGeometry}>
-        <lineBasicMaterial color="#8a9692" transparent opacity={0.11} />
+        <lineBasicMaterial color="#7a6852" transparent opacity={0.14} />
       </lineSegments>
       <lineSegments geometry={activeEdgeGeometry}>
-        <lineBasicMaterial ref={activeMaterial} color="#33f5ff" transparent opacity={0.46} blending={THREE.AdditiveBlending} depthWrite={false} />
+        <lineBasicMaterial ref={activeMaterial} color="#d7a845" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
 
       {activeWaveNodes.map((node, index) => (
@@ -128,9 +130,9 @@ function NodeSphere({
 }) {
   const mesh = useRef<THREE.Mesh>(null);
   const material = useRef<THREE.MeshStandardMaterial>(null);
-  const color = active ? "#72ff6a" : selected ? "#33f5ff" : node.color;
   const radius = bubbleRadius(node, active || selected);
   const baseHue = hueFromId(node.id);
+  const color = active ? dieselActiveColor(baseHue) : selected ? "#2fb3a6" : dieselNodeColor(node);
 
   useFrame(({ clock }) => {
     if (mesh.current) {
@@ -138,10 +140,9 @@ function NodeSphere({
       mesh.current.scale.setScalar(pulse);
     }
     if (material.current && (active || selected)) {
-      const hue = (baseHue + clock.elapsedTime * (processing ? 0.21 : 0.12)) % 1;
-      material.current.color.setHSL(hue, 0.82, 0.62);
-      material.current.emissive.setHSL(hue, 0.95, 0.58);
-      material.current.emissiveIntensity = processing ? 3.1 : 2.05;
+      material.current.color.set(dieselActiveColor(baseHue + clock.elapsedTime * 0.08));
+      material.current.emissive.set(dieselSignalColor(baseHue + clock.elapsedTime * (processing ? 0.18 : 0.1)));
+      material.current.emissiveIntensity = processing ? 3.4 : 2.15;
     }
   });
 
@@ -163,10 +164,11 @@ function NodeSphere({
         color={color}
         emissive={color}
         emissiveIntensity={processing ? 2.3 : active || selected ? 1.6 : 0.32}
-        roughness={0.35}
-        metalness={0.08}
+        roughness={0.24}
+        metalness={0.42}
       />
       {active || selected ? <BubbleBloom node={node} radius={radius} processing={Boolean(processing)} /> : null}
+      {active || selected ? <DieselRing radius={radius} /> : null}
       {active || selected ? (
         <Html
           position={[0, Math.max(0.5, radius * 2.2), 0]}
@@ -188,13 +190,12 @@ function BubbleBloom({ node, radius, processing }: { node: GraphNode; radius: nu
 
   useFrame(({ clock }) => {
     const phase = clock.elapsedTime * (processing ? 0.72 : 0.42) + node.importance * 0.013;
-    const hue = (baseHue + clock.elapsedTime * 0.18) % 1;
     if (inner.current) {
-      inner.current.color.setHSL(hue, 0.96, 0.62);
+      inner.current.color.set(dieselSignalColor(baseHue + clock.elapsedTime * 0.18));
       inner.current.opacity = 0.3 + Math.sin(phase) * 0.12;
     }
     if (outer.current) {
-      outer.current.color.setHSL((hue + 0.18) % 1, 0.95, 0.56);
+      outer.current.color.set(dieselActiveColor(baseHue + clock.elapsedTime * 0.09 + 0.28));
       outer.current.opacity = 0.14 + Math.sin(phase * 0.7 + 1.4) * 0.07;
     }
   });
@@ -208,6 +209,21 @@ function BubbleBloom({ node, radius, processing }: { node: GraphNode; radius: nu
       <mesh scale={2.55}>
         <sphereGeometry args={[radius, 24, 24]} />
         <meshBasicMaterial ref={outer} transparent opacity={0.12} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+    </>
+  );
+}
+
+function DieselRing({ radius }: { radius: number }) {
+  return (
+    <>
+      <mesh rotation={[Math.PI / 2, 0.15, 0.2]}>
+        <torusGeometry args={[radius * 1.42, Math.max(0.008, radius * 0.025), 8, 72]} />
+        <meshBasicMaterial color="#d7a845" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh rotation={[0.4, Math.PI / 2, 0.1]}>
+        <torusGeometry args={[radius * 1.18, Math.max(0.006, radius * 0.018), 8, 72]} />
+        <meshBasicMaterial color="#2fb3a6" transparent opacity={0.28} blending={THREE.AdditiveBlending} depthWrite={false} />
       </mesh>
     </>
   );
@@ -232,7 +248,7 @@ function SynapticWave({ node, index, processing }: { node: GraphNode; index: num
       const material = materials.current[ringIndex];
       if (material) {
         material.opacity = Math.max(0, (1 - progress) * (processing ? 0.42 : 0.28));
-        material.color.setHSL((baseHue + progress * 0.75 + clock.elapsedTime * 0.08) % 1, 0.98, 0.62);
+        material.color.set(dieselSignalColor(baseHue + progress * 0.75 + clock.elapsedTime * 0.08));
       }
     });
   });
@@ -279,6 +295,25 @@ function hueFromId(id: string) {
   return (stableHash(id) % 360) / 360;
 }
 
+const DIESEL_PALETTE = ["#d7a845", "#b56a32", "#2f8f84", "#8f9364", "#d6d0bd", "#6f7a80", "#e05b2a", "#506046"] as const;
+const DIESEL_SIGNAL = ["#d7a845", "#e05b2a", "#2fb3a6", "#f0c060", "#b56a32"] as const;
+
+function dieselNodeColor(node: GraphNode) {
+  return DIESEL_PALETTE[stableHash(`${node.clusterId}:${node.id}`) % DIESEL_PALETTE.length];
+}
+
+function dieselClusterColor(clusterId: string) {
+  return DIESEL_PALETTE[stableHash(clusterId) % DIESEL_PALETTE.length];
+}
+
+function dieselActiveColor(seed: number) {
+  return DIESEL_SIGNAL[Math.abs(Math.floor(seed * 1000)) % DIESEL_SIGNAL.length];
+}
+
+function dieselSignalColor(seed: number) {
+  return DIESEL_SIGNAL[Math.abs(Math.floor(seed * 1300 + 2)) % DIESEL_SIGNAL.length];
+}
+
 function createParticleGeometry(graph: SemanticGraph | ActivatedGraph, activeSet: Set<string>): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
@@ -304,7 +339,7 @@ function createParticleGeometry(graph: SemanticGraph | ActivatedGraph, activeSet
       const active = activation > 0.68 || activeSet.has(anchor.id);
 
       positions.push(anchor.x + Math.cos(angle) * radius, anchor.y + vertical, anchor.z + Math.sin(angle) * radius);
-      color.set(active ? (activation > 0.82 || activeSet.has(anchor.id) ? "#72ff6a" : "#33f5ff") : "#d7dee0");
+      color.set(active ? (activation > 0.82 || activeSet.has(anchor.id) ? "#d7a845" : "#2fb3a6") : dieselClusterColor(cluster.id));
       const intensity = active ? 0.95 : 0.34 + ((hash >>> 8) % 100) / 180;
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }

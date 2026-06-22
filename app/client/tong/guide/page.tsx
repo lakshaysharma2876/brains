@@ -1,9 +1,11 @@
 import { ArrowLeft, BrainCircuit, CheckCircle2, Mail, MousePointer2, Network, Search, Send } from "lucide-react";
 import Image from "next/image";
+import { ClientAuthGate } from "@/components/brain/ClientAuthGate";
 
 export default function TongGuidePage() {
   return (
-    <main className="h-dvh overflow-y-auto bg-void text-mist">
+    <ClientAuthGate>
+      <main className="h-dvh overflow-y-auto bg-void text-mist">
       <header className="sticky top-0 z-20 border-b border-line bg-black/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-3">
           <a className="flex items-center gap-2 text-sm text-muted hover:text-mist" href="/client/tong">
@@ -79,7 +81,8 @@ export default function TongGuidePage() {
           </a>
         </section>
       </article>
-    </main>
+      </main>
+    </ClientAuthGate>
   );
 }
 

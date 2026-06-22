@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
+import { isTongClientAuthorized } from "@/lib/server/client-auth";
 import { getBrainStore, type ImportPayload } from "@/lib/server/store";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  if (!isTongClientAuthorized(request)) {
+    return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
+  }
   const payload = await readPayload(request);
   if (!payload.name || !payload.content.trim()) {
     return NextResponse.json({ error: "Import requires a name and content." }, { status: 400 });
