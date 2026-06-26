@@ -1,10 +1,5 @@
-import { BrainApp } from "@/components/brain/BrainApp";
-import { ClientAuthGate } from "@/components/brain/ClientAuthGate";
+import { SecondBrainLanding } from "@/components/marketing/SecondBrainLanding";
 
 export default function Page() {
-  return (
-    <ClientAuthGate>
-      <BrainApp mode="client" />
-    </ClientAuthGate>
-  );
+  return <SecondBrainLanding />;
 }
