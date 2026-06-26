@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isOwnerPortalEnabled } from "@/lib/admin/owner-portal";
 
 export const runtime = "nodejs";
 
 interface IntakePayload {
   name?: string;
   email?: string;
+  company?: string;
   dataSize?: string;
   sourceTypes?: string;
+  connectors?: string;
+  plan?: string;
+  storage?: string;
+  goals?: string;
   notes?: string;
 }
 
 export async function POST(request: NextRequest) {
-  if (!isOwnerPortalEnabled()) {
-    return NextResponse.json({ error: "Owner portal is disabled on this deployment." }, { status: 404 });
-  }
-  const payload = (await request.json()) as IntakePayload;
+  const payload = await readPayload(request);
   const requestId = `brain-${Date.now().toString(36)}`;
   const subject = encodeURIComponent(`Second Brain request ${requestId}`);
   const body = encodeURIComponent(
@@ -23,13 +24,15 @@ export async function POST(request: NextRequest) {
       `Request ID: ${requestId}`,
       `Name: ${payload.name ?? ""}`,
       `Email: ${payload.email ?? ""}`,
-      `Estimated data size: ${payload.dataSize ?? ""}`,
-      `Data sources: ${payload.sourceTypes ?? ""}`,
+      `Company: ${payload.company ?? ""}`,
+      `Plan: ${payload.plan ?? ""}`,
+      `Storage: ${payload.storage ?? payload.dataSize ?? ""}`,
+      `Data sources: ${payload.connectors ?? payload.sourceTypes ?? ""}`,
       "",
       "What should the brain learn?",
-      payload.notes ?? "",
+      payload.goals ?? payload.notes ?? "",
       "",
-      "Please send secure transfer instructions and package pricing."
+      "Next steps: account, source auth, billing, training, vector store creation, and Vercel deployment."
     ].join("\n")
   );
 
@@ -37,4 +40,13 @@ export async function POST(request: NextRequest) {
     requestId,
     mailto: `mailto:krishna@themisty.com?subject=${subject}&body=${body}`
   });
+}
+
+async function readPayload(request: NextRequest): Promise<IntakePayload> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.includes("multipart/form-data") || contentType.includes("application/x-www-form-urlencoded")) {
+    const form = await request.formData();
+    return Object.fromEntries(Array.from(form.entries()).map(([key, value]) => [key, typeof value === "string" ? value : value.name])) as IntakePayload;
+  }
+  return (await request.json().catch(() => ({}))) as IntakePayload;
 }

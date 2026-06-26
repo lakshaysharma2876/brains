@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, Check, Database, Download, Moon, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles, Sun } from "lucide-react";
+import { BrainCircuit, Check, Database, Download, Maximize2, Minimize2, Moon, Network, PanelLeftClose, PanelLeftOpen, Search, Settings, Share2, Sparkles, Sun } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -70,12 +70,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [skillPanelOpen, setSkillPanelOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("graph");
   const [clusterFilter, setClusterFilter] = useState("all");
+  const [memorySearch, setMemorySearch] = useState("");
   const [queryPending, setQueryPending] = useState(false);
   const [importPending, setImportPending] = useState(false);
   const [selectedModel, setSelectedModel] = useState<ChatModel>("gpt-5.5");
   const [shareCopied, setShareCopied] = useState(false);
   const [sourceRailOpen, setSourceRailOpen] = useState(true);
   const [chatExpanded, setChatExpanded] = useState(false);
+  const [graphMinimized, setGraphMinimized] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
   const clientMode = mode === "client";
@@ -135,7 +137,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     return undefined;
   }, [messages]);
 
-  const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
+  const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter, memorySearch), [clusterFilter, memorySearch, state?.graph]);
   const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
   const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? [], simulationTheme), [simulationTheme, state?.graph.clusters]);
 
@@ -354,16 +356,28 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         className={[
           "brain-workspace min-h-0",
           sourceRailOpen ? "" : "source-collapsed",
-          chatExpanded ? "chat-expanded" : ""
+          chatExpanded ? "chat-expanded" : "",
+          graphMinimized ? "graph-minimized" : ""
         ].join(" ")}
       >
         <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
         <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
+          <button
+            aria-label={graphMinimized ? "Restore brain visualization" : "Minimize brain visualization"}
+            className="absolute bottom-4 right-4 z-20 flex h-10 items-center gap-2 rounded-full border border-line bg-black/70 px-3 text-xs text-mist shadow-glow backdrop-blur-xl hover:border-bio/40"
+            onClick={() => setGraphMinimized((current) => !current)}
+            type="button"
+          >
+            {graphMinimized ? <Maximize2 className="h-4 w-4" /> : <Minimize2 className="h-4 w-4" />}
+            {graphMinimized ? "Show graph" : "Minimize graph"}
+          </button>
           <GraphChrome
             state={state}
             clusterFilter={clusterFilter}
+            memorySearch={memorySearch}
             clusterColors={clusterColors}
             onClusterFilter={setClusterFilter}
+            onMemorySearch={setMemorySearch}
             processing={queryPending}
           />
           {state && state.stats.chunkCount === 0 ? (
@@ -441,14 +455,18 @@ function TopNavItem({
 function GraphChrome({
   state,
   clusterFilter,
+  memorySearch,
   clusterColors,
   onClusterFilter,
+  onMemorySearch,
   processing
 }: {
   state: BrainState | null;
   clusterFilter: string;
+  memorySearch: string;
   clusterColors: Record<string, string>;
   onClusterFilter: (clusterId: string) => void;
+  onMemorySearch: (query: string) => void;
   processing: boolean;
 }) {
   const clusters = state?.graph.clusters ?? [];
@@ -458,6 +476,16 @@ function GraphChrome({
         <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
           {state ? `${state.stats.clusterCount} clusters / ${state.stats.chunkCount.toLocaleString()} memories` : "Loading"}
         </div>
+        <label className="flex h-9 min-w-[240px] flex-1 items-center gap-2 rounded-md border border-line bg-black/70 px-3 text-xs text-muted backdrop-blur-xl md:max-w-[440px]">
+          <Search className="h-4 w-4 shrink-0" />
+          <input
+            aria-label="Search memories"
+            className="min-w-0 flex-1 bg-transparent text-mist outline-none placeholder:text-muted"
+            value={memorySearch}
+            onChange={(event) => onMemorySearch(event.target.value)}
+            placeholder="Search nodes, sources, tags..."
+          />
+        </label>
         {processing ? <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-bio backdrop-blur-xl">Searching</div> : null}
       </div>
       <div className="thin-scrollbar flex max-w-full gap-2 overflow-x-auto rounded-md border border-line bg-black/55 p-1 backdrop-blur-xl">
@@ -618,11 +646,27 @@ function createWelcomeMessage(state: BrainState, clientMode: boolean): ChatMessa
   };
 }
 
-function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: string): SemanticGraph | ActivatedGraph | null {
-  if (!graph || clusterId === "all") {
+function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: string, query = ""): SemanticGraph | ActivatedGraph | null {
+  if (!graph) {
     return graph;
   }
-  const nodes = graph.nodes.filter((node) => node.clusterId === clusterId);
+  const tokens = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (clusterId === "all" && tokens.length === 0) {
+    return graph;
+  }
+  const nodes = graph.nodes.filter((node) => {
+    if (clusterId !== "all" && node.clusterId !== clusterId) {
+      return false;
+    }
+    if (tokens.length === 0) {
+      return true;
+    }
+    const haystack = `${node.label} ${node.sourceName ?? ""} ${node.clusterId} ${String(node.metadata.text ?? "")} ${String(node.metadata.tags ?? "")}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
   const nodeIds = new Set(nodes.map((node) => node.id));
   const queryNode = hasQueryNode(graph) ? graph.queryNode : undefined;
   const edges = graph.edges.filter((edge) => {
@@ -630,7 +674,10 @@ function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: st
     const targetVisible = nodeIds.has(edge.target) || edge.target === queryNode?.id;
     return sourceVisible && targetVisible;
   });
-  const clusters = graph.clusters.filter((cluster) => cluster.id === clusterId);
+  const clusters = graph.clusters
+    .filter((cluster) => clusterId === "all" || cluster.id === clusterId)
+    .map((cluster) => ({ ...cluster, nodeIds: cluster.nodeIds.filter((nodeId) => nodeIds.has(nodeId)) }))
+    .filter((cluster) => cluster.nodeIds.length > 0 || clusterId === cluster.id);
   if (hasQueryNode(graph)) {
     return {
       ...graph,
