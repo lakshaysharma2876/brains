@@ -125,6 +125,7 @@ const GraphScene = memo(function GraphScene({
           position={cluster.centroid}
           center
           distanceFactor={18}
+          zIndexRange={[20, 0]}
           className="pointer-events-none select-none rounded border border-line bg-black/55 px-2 py-1 text-[10px] text-mist backdrop-blur-md"
         >
           <div>{cluster.label}</div>
@@ -455,6 +456,7 @@ function NodeLabel({
       position={[node.x, node.y + Math.max(0.45, bubbleRadius(node, true) * 2.3), node.z]}
       center
       distanceFactor={18}
+      zIndexRange={[20, 0]}
       className="pointer-events-none max-w-[170px] select-none rounded border border-line bg-black/65 px-2 py-1 text-[9px] leading-tight text-mist shadow-glow backdrop-blur-md"
       style={{ borderColor: color, background: themeMode === "light" ? "rgba(255,253,247,0.82)" : undefined }}
     >

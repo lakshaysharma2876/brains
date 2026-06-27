@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, BrainCircuit, Check, Cloud, FileText, Mail, MessageSquare, Play, Send, ShieldCheck, Sparkles, Users, Zap } from "lucide-react";
 
@@ -104,7 +105,16 @@ export function SecondBrainLanding() {
             </div>
           </div>
         </div>
-        <HeroIllustration />
+        <div className="relative min-h-[360px] overflow-hidden rounded-3xl border border-neutral-200 bg-[#fbf8f2] shadow-2xl shadow-neutral-200/80 sm:min-h-[520px] lg:min-h-[620px]">
+          <Image
+            className="absolute left-1/2 top-1/2 w-[122%] max-w-none -translate-x-1/2 -translate-y-1/2 sm:w-full"
+            src="/assets/second-brain-hero.svg"
+            alt="People, connected apps, and decisions flowing into a private Second Brain"
+            width={1120}
+            height={720}
+            priority
+          />
+        </div>
       </section>
 
       <section className="mx-auto grid max-w-7xl overflow-hidden rounded-2xl bg-black text-white md:grid-cols-[1.25fr_repeat(4,1fr)]">
@@ -189,39 +199,6 @@ export function SecondBrainLanding() {
         Second Brain by Misty Interactive Studios Inc. <a className="font-semibold text-neutral-950 underline" href="mailto:krishna@themisty.com">krishna@themisty.com</a>
       </footer>
     </main>
-  );
-}
-
-function HeroIllustration() {
-  return (
-    <div className="relative min-h-[460px] overflow-hidden rounded-3xl bg-[#fbf8f2] lg:min-h-[620px]">
-      <div className="absolute left-1/2 top-1/2 grid h-24 w-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-3xl bg-black text-white shadow-2xl shadow-amber-900/20">
-        <BrainCircuit className="h-12 w-12" />
-      </div>
-      <svg className="absolute inset-0 h-full w-full" viewBox="0 0 780 600" aria-hidden="true">
-        <path d="M130 125 C260 180 310 238 390 300" stroke="#b27d42" strokeWidth="3" fill="none" />
-        <path d="M190 470 C260 380 312 334 390 300" stroke="#b27d42" strokeWidth="3" fill="none" />
-        <path d="M650 135 C545 210 470 250 390 300" stroke="#b27d42" strokeWidth="3" fill="none" />
-        <path d="M650 454 C545 384 460 334 390 300" stroke="#b27d42" strokeWidth="3" fill="none" />
-        <circle cx="390" cy="300" r="120" stroke="#c9a97d" strokeWidth="1" fill="none" />
-        <circle cx="390" cy="300" r="170" stroke="#dec8a7" strokeWidth="1" fill="none" />
-      </svg>
-      <div className="absolute left-[8%] top-[15%] h-36 w-28 rounded-t-full bg-neutral-900 opacity-85" />
-      <div className="absolute bottom-[12%] left-[18%] h-40 w-32 rounded-t-full bg-neutral-900 opacity-80" />
-      <div className="absolute right-[10%] top-[16%] h-36 w-28 rounded-t-full bg-neutral-900 opacity-80" />
-      <div className="absolute right-[12%] bottom-[17%] h-36 w-28 rounded-t-full bg-neutral-900 opacity-75" />
-      {[
-        ["Client call", "May 8 priorities", "left-[18%] top-[25%]"],
-        ["Project Atlas", "Strategy doc updated", "left-[33%] bottom-[22%]"],
-        ["Customer chat", "Feature request", "right-[8%] top-[38%]"],
-        ["Recall", "Instantly find anything", "right-[2%] top-[18%]"]
-      ].map(([title, copy, position]) => (
-        <div key={title} className={`absolute ${position} rounded-xl border border-neutral-200 bg-white/90 p-3 text-xs shadow-lg`}>
-          <div className="font-bold">{title}</div>
-          <div className="mt-1 text-neutral-500">{copy}</div>
-        </div>
-      ))}
-    </div>
   );
 }
 

@@ -100,18 +100,11 @@ button {
   grid-template-columns: 296px minmax(0, 1fr) 376px;
   min-height: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .brain-workspace.source-collapsed {
   grid-template-columns: minmax(0, 1fr) 376px;
-}
-
-.brain-workspace.chat-expanded {
-  grid-template-columns: 296px minmax(0, 1fr) clamp(440px, 42vw, 620px);
-}
-
-.brain-workspace.source-collapsed.chat-expanded {
-  grid-template-columns: minmax(0, 1fr) clamp(460px, 44vw, 660px);
 }
 
 .brain-workspace.source-collapsed .brain-source {
@@ -124,8 +117,85 @@ button {
 }
 
 .brain-workspace.chat-expanded .brain-side {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 40;
+  width: min(780px, calc(100vw - 42px));
   min-width: 0;
   overflow: hidden;
+  border-left: 1px solid rgba(230, 241, 238, 0.18);
+  background: rgb(var(--color-panel));
+  box-shadow: -42px 0 110px rgba(0, 0, 0, 0.32);
+}
+
+.brain-shell[data-theme="light"] .brain-workspace.chat-expanded .brain-side {
+  box-shadow: -42px 0 110px rgba(74, 55, 28, 0.16);
+}
+
+.brain-chat {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.03), transparent 42%),
+    rgba(0,0,0,0.04);
+}
+
+.brain-chat.expanded {
+  height: 100%;
+  background: rgb(var(--color-panel));
+}
+
+.brain-chat.expanded .brain-chat-header,
+.brain-chat.expanded .brain-chat-composer {
+  padding-left: clamp(16px, 4vw, 44px);
+  padding-right: clamp(16px, 4vw, 44px);
+}
+
+.brain-chat.expanded .brain-chat-messages {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 28px clamp(16px, 4vw, 44px);
+}
+
+.brain-message {
+  border-radius: 18px;
+}
+
+.brain-message.assistant {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.brain-message.user {
+  width: fit-content;
+  max-width: min(86%, 680px);
+  margin-left: auto;
+  border: 1px solid rgba(230, 241, 238, 0.1);
+  background: rgba(240, 192, 96, 0.13);
+}
+
+.brain-chat.expanded .brain-message.assistant {
+  border-color: transparent;
+  background: transparent;
+}
+
+.brain-chat.expanded .brain-message.user {
+  margin-right: 0;
+}
+
+.brain-chat-composer input {
+  min-height: 42px;
+}
+
+.brain-shell[data-theme="light"] .brain-chat {
+  background: rgba(255, 253, 247, 0.82);
+}
+
+.brain-shell[data-theme="light"] .brain-message.assistant {
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.brain-shell[data-theme="light"] .brain-message.user {
+  border-color: rgba(179, 122, 44, 0.18);
+  background: rgba(179, 122, 44, 0.11);
 }
 
 .line-clamp-2 {
@@ -182,7 +252,7 @@ button {
 
   .brain-workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 58%) minmax(280px, 42%);
+    grid-template-rows: minmax(0, 52%) minmax(320px, 48%);
   }
 
   .brain-workspace.chat-expanded,
@@ -192,10 +262,29 @@ button {
     grid-template-rows: minmax(0, 36%) minmax(390px, 64%);
   }
 
+  .brain-workspace.chat-expanded .brain-side {
+    inset: 0;
+    width: 100%;
+    box-shadow: none;
+  }
+
   .brain-side {
     border-left: 0;
     border-top: 1px solid rgba(230, 241, 238, 0.12);
     width: 100vw;
     overflow: hidden;
+  }
+
+  .brain-side > section:not(.brain-chat) {
+    display: none;
+  }
+
+  .brain-chat {
+    height: 100% !important;
+    border-bottom: 0;
+  }
+
+  .brain-chat-messages {
+    padding-bottom: 18px;
   }
 }

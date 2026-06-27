@@ -34,14 +34,14 @@ export function ChatPanel({
   }
 
   return (
-    <section className={["flex min-h-0 min-w-0 flex-col border-b border-line", expanded ? "h-full border-b-0" : "h-[58%]"].join(" ")}>
-      <div className="flex items-center justify-between border-b border-line px-4 py-3">
+    <section className={["brain-chat flex min-h-0 min-w-0 flex-col border-b border-line", expanded ? "expanded h-full border-b-0" : "h-[58%]"].join(" ")}>
+      <div className="brain-chat-header flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Sparkles className="h-4 w-4 text-bio" />
+            <Sparkles className="h-4 w-4 text-amber" />
             {assistantName}
           </div>
-          <div className="text-[11px] text-muted">Ask Tong&apos;s memory</div>
+          <div className="text-[11px] text-muted">Private memory assistant</div>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -66,7 +66,7 @@ export function ChatPanel({
         </div>
       </div>
 
-      <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-auto px-4 py-4">
+      <div className="brain-chat-messages thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
         {messages.map((message) => (
           <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}
@@ -83,7 +83,7 @@ export function ChatPanel({
         ) : null}
       </div>
 
-      <form className="flex gap-2 border-t border-line p-3" onSubmit={submit}>
+      <form className="brain-chat-composer flex gap-2 border-t border-line p-3" onSubmit={submit}>
         <input
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
@@ -106,7 +106,7 @@ export function ChatPanel({
 function MessageArticle({ assistantName, message }: { assistantName: string; message: ChatMessage }) {
   const assistant = message.role === "assistant";
   return (
-    <article className={assistant ? "flex gap-3 rounded-md border border-line bg-black/25 p-3 text-sm" : "ml-10 rounded-md bg-white/[0.08] p-3 text-sm"}>
+    <article className={assistant ? "brain-message assistant flex gap-3 rounded-md border border-line bg-black/25 p-3 text-sm" : "brain-message user ml-10 rounded-md bg-white/[0.08] p-3 text-sm"}>
       {assistant ? (
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-bio/25 bg-bio/10 text-[11px] font-semibold text-bio">
           TG
