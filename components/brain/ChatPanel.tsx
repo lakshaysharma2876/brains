@@ -34,14 +34,14 @@ export function ChatPanel({
   }
 
   return (
-    <section className={["flex min-h-0 min-w-0 flex-col border-b border-line bg-panel", expanded ? "h-full border-b-0" : "h-[58%]"].join(" ")}>
-      <div className="flex items-center justify-between border-b border-line bg-panel/95 px-4 py-3">
+    <section className={["brain-chat flex min-h-0 min-w-0 flex-col border-b border-line", expanded ? "expanded h-full border-b-0" : "h-[58%]"].join(" ")}>
+      <div className="brain-chat-header flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Sparkles className="h-4 w-4 text-bio" />
+            <Sparkles className="h-4 w-4 text-amber" />
             {assistantName}
           </div>
-          <div className="text-[11px] text-muted">Ask, search, and inspect source-backed memory</div>
+          <div className="text-[11px] text-muted">Private memory assistant</div>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -66,15 +66,15 @@ export function ChatPanel({
         </div>
       </div>
 
-      <div className="thin-scrollbar min-h-0 flex-1 space-y-5 overflow-auto bg-panel px-4 py-5">
+      <div className="brain-chat-messages thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
         {messages.map((message) => (
           <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}
         {pending ? (
-          <div className="rounded-2xl border border-line bg-white/[0.04] p-4 text-xs text-muted shadow-[0_0_34px_rgba(114,255,106,0.09)]">
+          <div className="rounded-md border border-bio/25 bg-bio/[0.04] p-3 text-xs text-muted shadow-[0_0_34px_rgba(114,255,106,0.09)]">
             <div className="flex items-center gap-2 text-mist">
               <Loader2 className="h-4 w-4 animate-spin text-bio" />
-              Searching source memories...
+              Tony G is searching source memories...
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
               <div className="h-full w-1/2 animate-[retrieval-scan_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-cyan via-bio to-amber" />
@@ -83,23 +83,21 @@ export function ChatPanel({
         ) : null}
       </div>
 
-      <form className="border-t border-line bg-panel p-3" onSubmit={submit}>
-        <div className="flex min-h-12 gap-2 rounded-2xl border border-line bg-black/20 p-2 shadow-[0_16px_44px_rgba(0,0,0,0.12)] focus-within:border-cyan/60">
-          <input
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Ask anything about your memory..."
-            className="min-w-0 flex-1 bg-transparent px-2 text-sm text-mist outline-none"
-            disabled={pending}
-          />
-          <button
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-bio text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-            aria-label="Send query"
-            disabled={pending}
-          >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          </button>
-        </div>
+      <form className="brain-chat-composer flex gap-2 border-t border-line p-3" onSubmit={submit}>
+        <input
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder="Ask about indexed email memory..."
+          className="min-w-0 flex-1 rounded-md border border-line bg-black/30 px-3 text-sm text-mist outline-none focus:border-cyan/60"
+          disabled={pending}
+        />
+        <button
+          className="flex h-10 w-10 items-center justify-center rounded-md border border-line bg-bio/10 text-bio hover:bg-bio/20 disabled:cursor-not-allowed disabled:opacity-50"
+          aria-label="Send query"
+          disabled={pending}
+        >
+          {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        </button>
       </form>
     </section>
   );
@@ -108,13 +106,13 @@ export function ChatPanel({
 function MessageArticle({ assistantName, message }: { assistantName: string; message: ChatMessage }) {
   const assistant = message.role === "assistant";
   return (
-    <article className={assistant ? "mx-auto flex w-full max-w-3xl gap-3 text-sm" : "mx-auto flex w-full max-w-3xl justify-end text-sm"}>
+    <article className={assistant ? "brain-message assistant flex gap-3 rounded-md border border-line bg-black/25 p-3 text-sm" : "brain-message user ml-10 rounded-md bg-white/[0.08] p-3 text-sm"}>
       {assistant ? (
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-bio/25 bg-bio/10 text-[11px] font-semibold text-bio">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-bio/25 bg-bio/10 text-[11px] font-semibold text-bio">
           TG
         </div>
       ) : null}
-      <div className={assistant ? "min-w-0 flex-1" : "max-w-[82%] rounded-2xl bg-white/[0.08] px-4 py-3"}>
+      <div className="min-w-0 flex-1">
         {assistant ? <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.08em] text-muted">{assistantName}</div> : null}
         <FormattedMessage content={message.content} />
       {message.citations?.length ? (
@@ -124,7 +122,7 @@ function MessageArticle({ assistantName, message }: { assistantName: string; mes
             <span>{message.citations.length.toLocaleString()} memories</span>
           </div>
           {message.citations.slice(0, 5).map((citation) => (
-            <div key={`${citation.sourceName}-${citation.score}-${citation.excerpt.slice(0, 18)}`} className="rounded-xl border border-line bg-white/[0.035] p-3 text-xs text-muted">
+            <div key={`${citation.sourceName}-${citation.score}-${citation.excerpt.slice(0, 18)}`} className="rounded border border-line bg-white/[0.025] p-2 text-xs text-muted">
               <div className="flex items-center justify-between gap-3 text-mist">
                 <span className="truncate">{citation.title || citation.sourceName}</span>
                 <span className="shrink-0 text-bio">{Math.round(citation.score * 100)}%</span>
