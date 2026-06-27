@@ -70,13 +70,13 @@ export function ChatPanel({
         {messages.map((message) => (
           <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}
-        {pending ? (
-          <div className="rounded-md border border-bio/25 bg-bio/[0.04] p-3 text-xs text-muted shadow-[0_0_34px_rgba(114,255,106,0.09)]">
-            <div className="flex items-center gap-2 text-mist">
-              <Loader2 className="h-4 w-4 animate-spin text-bio" />
-              Tony G is searching source memories...
-            </div>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+      {pending ? (
+        <div className="rounded-md border border-bio/25 bg-bio/[0.04] p-3 text-xs text-muted shadow-[0_0_34px_rgba(114,255,106,0.09)]">
+          <div className="flex items-center gap-2 text-mist">
+            <Loader2 className="h-4 w-4 animate-spin text-bio" />
+              {assistantName} is searching source memories...
+          </div>
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
               <div className="h-full w-1/2 animate-[retrieval-scan_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-cyan via-bio to-amber" />
             </div>
           </div>
@@ -109,7 +109,7 @@ function MessageArticle({ assistantName, message }: { assistantName: string; mes
     <article className={assistant ? "brain-message assistant flex gap-3 rounded-md border border-line bg-black/25 p-3 text-sm" : "brain-message user ml-10 rounded-md bg-white/[0.08] p-3 text-sm"}>
       {assistant ? (
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-bio/25 bg-bio/10 text-[11px] font-semibold text-bio">
-          TG
+          {assistantInitials(assistantName)}
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
@@ -185,4 +185,15 @@ function renderInline(text: string) {
     }
     return <Fragment key={`${part}-${index}`}>{part}</Fragment>;
   });
+}
+
+function assistantInitials(name: string): string {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+  return initials || "AI";
 }

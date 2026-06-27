@@ -111,9 +111,30 @@ button {
   display: none;
 }
 
+.brain-workspace.visual-hidden {
+  grid-template-columns: 296px minmax(0, 1fr);
+}
+
+.brain-workspace.source-collapsed.visual-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .brain-source,
 .brain-side {
   min-width: 0;
+}
+
+.brain-workspace.visual-hidden .brain-side {
+  border-left: 1px solid rgba(230, 241, 238, 0.18);
+}
+
+.brain-workspace.visual-hidden .brain-chat {
+  height: 100% !important;
+  border-bottom: 0;
+}
+
+.brain-workspace.visual-hidden .brain-side > section:not(.brain-chat) {
+  display: none;
 }
 
 .brain-workspace.chat-expanded .brain-side {
@@ -198,6 +219,36 @@ button {
   background: rgba(179, 122, 44, 0.11);
 }
 
+.client-settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(18px);
+}
+
+.client-settings-panel {
+  display: flex;
+  width: min(760px, 100vw);
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid rgba(230, 241, 238, 0.16);
+  background:
+    radial-gradient(circle at 18% 0%, rgba(240, 192, 96, 0.1), transparent 28%),
+    rgb(var(--color-panel));
+  box-shadow: -42px 0 110px rgba(0, 0, 0, 0.42);
+}
+
+.brain-shell[data-theme="light"] .client-settings-backdrop {
+  background: rgba(48, 39, 26, 0.24);
+}
+
+.brain-shell[data-theme="light"] .client-settings-panel {
+  box-shadow: -42px 0 110px rgba(74, 55, 28, 0.18);
+}
+
 .line-clamp-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -236,12 +287,19 @@ button {
 
   .brain-workspace.chat-expanded,
   .brain-workspace.source-collapsed.chat-expanded,
+  .brain-workspace.visual-hidden,
+  .brain-workspace.source-collapsed.visual-hidden,
   .brain-workspace.source-collapsed {
     grid-template-columns: minmax(0, 1fr) minmax(360px, 42vw);
   }
 
   .brain-source {
     display: none;
+  }
+
+  .brain-workspace.visual-hidden,
+  .brain-workspace.source-collapsed.visual-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -257,9 +315,16 @@ button {
 
   .brain-workspace.chat-expanded,
   .brain-workspace.source-collapsed.chat-expanded,
+  .brain-workspace.visual-hidden,
+  .brain-workspace.source-collapsed.visual-hidden,
   .brain-workspace.source-collapsed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 36%) minmax(390px, 64%);
+  }
+
+  .brain-workspace.visual-hidden,
+  .brain-workspace.source-collapsed.visual-hidden {
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .brain-workspace.chat-expanded .brain-side {
