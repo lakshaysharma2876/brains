@@ -2,8 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, Check, Database, Download, Moon, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles, Sun } from "lucide-react";
+import { BrainCircuit, Check, Database, Download, Eye, EyeOff, Moon, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles, Sun } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
+import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
 import { SourceRail } from "./SourceRail";
@@ -78,8 +79,11 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatExpanded, setChatExpanded] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
+  const [assistantName, setAssistantName] = useState("Tony G");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [visualNodesVisible, setVisualNodesVisible] = useState(true);
   const clientMode = mode === "client";
-  const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode) : initialMessages[0]), [clientMode, state]);
+  const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
 
   useEffect(() => {
     void refreshState();
@@ -94,7 +98,33 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     if (isSimulationThemeId(savedSimulationTheme)) {
       setSimulationTheme(savedSimulationTheme);
     }
+    const savedVisualNodes = window.localStorage.getItem("tony-g-visual-nodes-visible");
+    if (savedVisualNodes === "false") {
+      setVisualNodesVisible(false);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!clientMode) {
+      return;
+    }
+    const savedAssistantName = window.localStorage.getItem("tony-g-assistant-name");
+    if (savedAssistantName) {
+      setAssistantName(savedAssistantName);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("settings")) {
+      setSettingsOpen(true);
+    }
+    void fetch("/api/client/settings", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<{ settings: { assistantName: string } }>) : null))
+      .then((json) => {
+        if (json?.settings.assistantName) {
+          setAssistantName(json.settings.assistantName);
+        }
+      })
+      .catch(() => undefined);
+  }, [clientMode]);
 
   useEffect(() => {
     window.localStorage.setItem("tony-g-theme", themeMode);
@@ -103,6 +133,16 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   useEffect(() => {
     window.localStorage.setItem("tony-g-simulation-theme", simulationTheme);
   }, [simulationTheme]);
+
+  useEffect(() => {
+    if (clientMode) {
+      window.localStorage.setItem("tony-g-assistant-name", assistantName);
+    }
+  }, [assistantName, clientMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-visual-nodes-visible", String(visualNodesVisible));
+  }, [visualNodesVisible]);
 
   useEffect(() => {
     if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
@@ -274,7 +314,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             <BrainCircuit className="h-5 w-5 text-amber" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{clientMode ? "Tony G" : "Second Brain"}</div>
+            <div className="truncate text-sm font-semibold">{clientMode ? assistantName : "Second Brain"}</div>
             <div className="hidden truncate text-[11px] text-muted sm:block">{clientMode ? "Tong Guan's Second Brain" : "Misty Interactive Studios Inc / Tong Dats"}</div>
           </div>
         </div>
@@ -284,7 +324,16 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           {clientMode ? null : (
             <TopNavItem active={viewMode === "cost"} icon={<Sparkles className="h-4 w-4" />} label="Cost" onClick={() => setViewMode("cost")} />
           )}
-          {clientMode ? null : (
+          {clientMode ? (
+            <button
+              className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
+              onClick={() => setSettingsOpen(true)}
+              type="button"
+            >
+              <Settings className="h-4 w-4" />
+              Settings
+            </button>
+          ) : (
             <button
               className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
               onClick={() => setSkillPanelOpen(true)}
@@ -295,6 +344,16 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           )}
         </nav>
         <div className="flex shrink-0 items-center gap-2">
+          {clientMode ? (
+            <button
+              aria-label="Open settings"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist md:hidden"
+              onClick={() => setSettingsOpen(true)}
+              type="button"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          ) : null}
           <button
             aria-label={themeMode === "dark" ? "Switch to light theme" : "Switch to dark theme"}
             className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist"
@@ -303,6 +362,17 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {themeMode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
+          {clientMode ? (
+            <button
+              aria-label={visualNodesVisible ? "Hide visual nodes" : "Show visual nodes"}
+              className="flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-line bg-white/[0.04] text-xs text-mist hover:border-cyan/40 lg:w-auto lg:px-3"
+              onClick={() => setVisualNodesVisible((current) => !current)}
+              type="button"
+            >
+              {visualNodesVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              <span className="hidden lg:inline">{visualNodesVisible ? "Hide visual nodes" : "Show visual nodes"}</span>
+            </button>
+          ) : null}
           <select
             aria-label="Simulation theme"
             className="h-8 w-[124px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none sm:w-[166px]"
@@ -354,41 +424,44 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         className={[
           "brain-workspace min-h-0",
           sourceRailOpen ? "" : "source-collapsed",
-          chatExpanded ? "chat-expanded" : ""
+          chatExpanded ? "chat-expanded" : "",
+          visualNodesVisible ? "" : "visual-hidden"
         ].join(" ")}
       >
         <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
-        <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
-          <GraphChrome
-            state={state}
-            clusterFilter={clusterFilter}
-            clusterColors={clusterColors}
-            onClusterFilter={setClusterFilter}
-            processing={queryPending}
-          />
-          {state && state.stats.chunkCount === 0 ? (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
-              <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
-                <div className="mb-2 text-base font-semibold text-mist">Corpus not indexed</div>
-                <div>{state.corpus.nextStep}</div>
+        {visualNodesVisible ? (
+          <section className="brain-graph-stage relative min-h-0 overflow-hidden border-x border-line bg-black">
+            <GraphChrome
+              state={state}
+              clusterFilter={clusterFilter}
+              clusterColors={clusterColors}
+              onClusterFilter={setClusterFilter}
+              processing={queryPending}
+            />
+            {state && state.stats.chunkCount === 0 ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
+                <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
+                  <div className="mb-2 text-base font-semibold text-mist">Corpus not indexed</div>
+                  <div>{state.corpus.nextStep}</div>
+                </div>
               </div>
-            </div>
-          ) : null}
-          <BrainGraph
-            graph={visibleGraph}
-            activeNodeIds={visibleActiveNodeIds}
-            selectedNodeId={selectedNodeId}
-            processing={queryPending}
-            themeMode={themeMode}
-            simulationTheme={simulationTheme}
-            clusterColors={clusterColors}
-            onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
-          />
-          {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
-        </section>
+            ) : null}
+            <BrainGraph
+              graph={visibleGraph}
+              activeNodeIds={visibleActiveNodeIds}
+              selectedNodeId={selectedNodeId}
+              processing={queryPending}
+              themeMode={themeMode}
+              simulationTheme={simulationTheme}
+              clusterColors={clusterColors}
+              onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+            />
+            {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
+          </section>
+        ) : null}
         <aside className="brain-side flex min-h-0 flex-col border-l border-line bg-panel/95">
           <ChatPanel
-            assistantName={clientMode ? "Tony G" : "Second Brain"}
+            assistantName={clientMode ? assistantName : "Second Brain"}
             expanded={chatExpanded}
             messages={messages}
             onExpandedChange={setChatExpanded}
@@ -406,6 +479,13 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           skills={state?.skills ?? []}
           onClose={() => setSkillPanelOpen(false)}
           onSave={(markdown) => void handleSkillsUpdate(markdown)}
+        />
+      ) : null}
+      {settingsOpen && clientMode ? (
+        <ClientSettingsPanel
+          assistantName={assistantName}
+          onAssistantNameChange={setAssistantName}
+          onClose={() => setSettingsOpen(false)}
         />
       ) : null}
     </main>
@@ -606,15 +686,15 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function createWelcomeMessage(state: BrainState, clientMode: boolean): ChatMessage {
+function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantName: string): ChatMessage {
   return {
     id: "welcome",
     role: "assistant",
     content: state.corpus.realEmailCorpusIndexed
       ? clientMode
-        ? `Hi, I'm Tony G, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories and show the source bubbles behind each answer.`
+        ? `Hi, I'm ${assistantName}, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories and show the source bubbles behind each answer.`
         : `Tong Dats memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask about decisions, projects, Do What U Luv, people, operations, finance, travel, or legal context.`
-      : "Tony G does not have the indexed memory loaded yet."
+      : `${assistantName} does not have the indexed memory loaded yet.`
   };
 }
 
