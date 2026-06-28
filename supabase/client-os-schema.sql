@@ -21,11 +21,24 @@ create table if not exists public.client_source_connections (
   last_sync_at timestamptz,
   scope text,
   expires_at timestamptz,
+  resource_selection_mode text not null default 'all' check (resource_selection_mode in ('all', 'selected')),
+  selected_resource_ids text[] not null default '{}'::text[],
+  resource_snapshot jsonb not null default '[]'::jsonb,
   raw_metadata jsonb not null default '{}'::jsonb,
   access_token_encrypted text,
   refresh_token_encrypted text,
   unique (client_id, provider)
 );
+
+alter table public.client_source_connections
+  add column if not exists resource_selection_mode text not null default 'all'
+    check (resource_selection_mode in ('all', 'selected'));
+
+alter table public.client_source_connections
+  add column if not exists selected_resource_ids text[] not null default '{}'::text[];
+
+alter table public.client_source_connections
+  add column if not exists resource_snapshot jsonb not null default '[]'::jsonb;
 
 alter table public.client_source_connections enable row level security;
 
