@@ -452,6 +452,15 @@ export async function syncClientSources(provider?: ClientConnectorId): Promise<S
     errors: [],
     connections: []
   };
+  if (!provider) {
+    const settings = await getClientSettings();
+    if (!settings.dailySyncEnabled) {
+      return {
+        ...result,
+        connections: selected
+      };
+    }
+  }
 
   for (const connection of selected) {
     const queuedAt = new Date().toISOString();

@@ -20,9 +20,14 @@ export async function POST(request: Request) {
 }
 
 function isAuthorizedSyncRequest(request: Request): boolean {
+  const authorization = request.headers.get("authorization");
   const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    return request.headers.get("authorization") === `Bearer ${cronSecret}`;
+  if (cronSecret && authorization === `Bearer ${cronSecret}`) {
+    return true;
+  }
+  const adminToken = process.env.CLIENT_ADMIN_API_TOKEN;
+  if (adminToken && authorization === `Bearer ${adminToken}`) {
+    return true;
   }
   return isTongClientAuthorized(request);
 }

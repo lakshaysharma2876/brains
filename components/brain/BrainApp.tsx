@@ -82,6 +82,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [assistantName, setAssistantName] = useState("Tony G");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [visualNodesVisible, setVisualNodesVisible] = useState(true);
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
 
@@ -101,6 +102,10 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     const savedVisualNodes = window.localStorage.getItem("tony-g-visual-nodes-visible");
     if (savedVisualNodes === "false") {
       setVisualNodesVisible(false);
+    }
+    const savedChatSessionId = window.localStorage.getItem("tony-g-chat-session-id");
+    if (savedChatSessionId) {
+      setChatSessionId(savedChatSessionId);
     }
   }, []);
 
@@ -143,6 +148,12 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   useEffect(() => {
     window.localStorage.setItem("tony-g-visual-nodes-visible", String(visualNodesVisible));
   }, [visualNodesVisible]);
+
+  useEffect(() => {
+    if (chatSessionId) {
+      window.localStorage.setItem("tony-g-chat-session-id", chatSessionId);
+    }
+  }, [chatSessionId]);
 
   useEffect(() => {
     if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
@@ -202,12 +213,23 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       const response = await fetch("/api/brain/query", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question, model: selectedModel })
+        body: JSON.stringify({
+          question,
+          model: selectedModel,
+          sessionId: chatSessionId,
+          history: [...messages, userMessage].slice(-18).map((message) => ({
+            role: message.role,
+            content: message.content
+          }))
+        })
       });
       if (!response.ok) {
         throw new Error(`Query failed: ${response.status}`);
       }
       const json = (await response.json()) as QueryResponse;
+      if (json.sessionId) {
+        setChatSessionId(json.sessionId);
+      }
       setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
       setState((current) => (current ? { ...current, graph: json.graph } : current));
       setMessages((current) => [
@@ -251,6 +273,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
 
   async function handleNewChat() {
     setMessages([welcomeMessage]);
+    setChatSessionId(null);
+    window.localStorage.removeItem("tony-g-chat-session-id");
     setSelectedNodeId(null);
     setNodeDetail(null);
     setActiveNodeIds([]);

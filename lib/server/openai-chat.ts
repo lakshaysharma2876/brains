@@ -2,6 +2,7 @@ import { estimateTokens } from "@/lib/core/embedding";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { ChatModel } from "@/lib/core/cost";
 import type { SkillDefinition, StyleProfile } from "@/lib/core/types";
+import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 
 export interface GroundedAnswerRequest {
   question: string;
@@ -9,6 +10,7 @@ export interface GroundedAnswerRequest {
   styleProfile: StyleProfile | null;
   skills: SkillDefinition[];
   model: ChatModel;
+  chatMemory?: ChatMemoryContext;
 }
 
 export interface GroundedAnswer {
@@ -44,7 +46,8 @@ export async function generateGroundedAnswer({
   citations,
   styleProfile,
   skills,
-  model
+  model,
+  chatMemory
 }: GroundedAnswerRequest): Promise<GroundedAnswer | null> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || citations.length === 0) {
@@ -55,8 +58,10 @@ export async function generateGroundedAnswer({
   const system = [
     "You are Tony G, Tong Guan's private second brain for his team.",
     "You should naturally remember that you are Tong's second brain, but your real assistant name is Tony G.",
-    "Answer only from the retrieved source memories provided by the app.",
+    "Answer factual archive questions only from the retrieved source memories provided by the app.",
+    "If the user asks about this chat or what was discussed earlier in the conversation, answer from conversation memory and identify it as chat context.",
     "If the sources do not contain the answer, say that directly.",
+    "Use conversation memory only to understand the user's current thread, preferences, and pronouns. Do not treat chat memory as source evidence.",
     "When style profile data exists, write in Tong's observed concise email style, but do not invent facts.",
     "Include practical next actions when the sources support them."
   ].join(" ");
@@ -74,6 +79,9 @@ export async function generateGroundedAnswer({
     "",
     "Skills:",
     formatSkills(skills),
+    "",
+    "Conversation memory:",
+    formatChatMemory(chatMemory),
     "",
     "Retrieved memories:",
     memoryText
@@ -107,7 +115,8 @@ export async function generateVectorStoreAnswer({
   vectorStoreId,
   styleProfile,
   skills,
-  model
+  model,
+  chatMemory
 }: Omit<GroundedAnswerRequest, "citations"> & { vectorStoreId: string }): Promise<GroundedAnswer | null> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || !vectorStoreId) {
@@ -119,7 +128,9 @@ export async function generateVectorStoreAnswer({
     "You are Tony G, Tong Guan's private second brain for his team.",
     "You should naturally remember that you are Tong's second brain, but your real assistant name is Tony G.",
     "Use file_search over Tong Guan's indexed Gmail corpus before answering.",
-    "Answer only from retrieved source memories. If retrieval does not support the answer, say so directly.",
+    "Answer factual archive questions only from retrieved source memories. If retrieval does not support the answer, say so directly.",
+    "If the user asks about this chat or what was discussed earlier in the conversation, answer from conversation memory and identify it as chat context.",
+    "Use conversation memory only to understand the current chat thread, user preferences, and follow-up references. Do not treat chat memory as source evidence.",
     "Mirror Tong's observed writing style when style profile data exists, without inventing facts.",
     "Include useful next actions when the sources support them."
   ].join(" ");
@@ -130,7 +141,10 @@ export async function generateVectorStoreAnswer({
     formatStyleProfile(styleProfile),
     "",
     "Skills:",
-    formatSkills(skills)
+    formatSkills(skills),
+    "",
+    "Conversation memory:",
+    formatChatMemory(chatMemory)
   ].join("\n");
 
   const json = await callResponsesApi(apiKey, {
@@ -222,4 +236,17 @@ function formatStyleProfile(styleProfile: StyleProfile | null): string {
 
 function formatSkills(skills: SkillDefinition[]): string {
   return skills.map((skill) => `# ${skill.name}\n${skill.instruction}`).join("\n\n") || "No custom skills.";
+}
+
+function formatChatMemory(chatMemory: ChatMemoryContext | undefined): string {
+  if (!chatMemory || (!chatMemory.summary && chatMemory.recentMessages.length === 0 && chatMemory.durableMemories.length === 0)) {
+    return "No prior chat memory for this session.";
+  }
+  const durable = chatMemory.durableMemories.length
+    ? `Durable user preferences/instructions:\n${chatMemory.durableMemories.map((memory) => `- ${memory}`).join("\n")}`
+    : "";
+  const recent = chatMemory.recentMessages.length
+    ? `Recent turns:\n${chatMemory.recentMessages.map((message) => `${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 500)}`).join("\n")}`
+    : "";
+  return [chatMemory.summary ? `Rolling summary:\n${chatMemory.summary}` : "", durable, recent].filter(Boolean).join("\n\n");
 }

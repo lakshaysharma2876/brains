@@ -59,6 +59,7 @@ export interface QueryResponse {
   activatedNodeIds: string[];
   graph: ActivatedGraph;
   cost: CostEstimate;
+  sessionId?: string;
 }
 
 export interface NodeDetail {
