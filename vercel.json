@@ -3,6 +3,10 @@
     {
       "path": "/api/client/source-sync",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/client/daily-brief",
+      "schedule": "10 10 * * *"
     }
   ]
 }

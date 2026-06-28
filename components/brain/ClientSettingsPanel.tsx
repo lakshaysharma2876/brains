@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   Cloud,
   FileText,
+  FolderOpen,
   HardDrive,
+  ListChecks,
   Loader2,
   Mail,
   MessageSquare,
@@ -28,6 +30,8 @@ type ConnectorStatus = {
   accountLabel?: string;
   syncStatus?: "idle" | "queued" | "syncing" | "error";
   lastSyncAt?: string | null;
+  selectionMode?: "all" | "selected";
+  selectedResourceCount?: number;
 };
 
 type SettingsResponse = {
@@ -39,6 +43,23 @@ type SettingsResponse = {
 
 type ConnectorsResponse = {
   connectors: ConnectorStatus[];
+};
+
+type ConnectorResource = {
+  id: string;
+  label: string;
+  type: "all" | "folder" | "label" | "channel" | "team" | "board" | "file";
+  description?: string;
+  parentId?: string;
+  count?: number;
+};
+
+type ResourcesResponse = {
+  resources: ConnectorResource[];
+  selection: {
+    mode: "all" | "selected";
+    resourceIds: string[];
+  };
 };
 
 type SourceSyncResponse = {
@@ -63,6 +84,14 @@ export function ClientSettingsPanel({
   const [saving, setSaving] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [resourcePicker, setResourcePicker] = useState<{
+    connector: ConnectorStatus;
+    resources: ConnectorResource[];
+    mode: "all" | "selected";
+    selectedIds: string[];
+    loading: boolean;
+    saving: boolean;
+  } | null>(null);
 
   const connectedCount = useMemo(() => connectors.filter((connector) => connector.connected).length, [connectors]);
 
@@ -157,6 +186,85 @@ export function ClientSettingsPanel({
     }
   }
 
+  async function openResourcePicker(connector: ConnectorStatus) {
+    if (!connector.connected) {
+      return;
+    }
+    setMessage("");
+    setResourcePicker({
+      connector,
+      resources: [],
+      mode: connector.selectionMode ?? "all",
+      selectedIds: [],
+      loading: true,
+      saving: false
+    });
+    try {
+      const response = await fetch(`/api/client/connectors/${connector.id}/resources`, { cache: "no-store" });
+      const json = (await response.json().catch(() => null)) as Partial<ResourcesResponse> & { error?: string } | null;
+      if (!response.ok || !json || json.error || !Array.isArray(json.resources) || !json.selection) {
+        throw new Error((json as { error?: string } | null)?.error ?? "Could not load source resources.");
+      }
+      setResourcePicker({
+        connector,
+        resources: json.resources,
+        mode: json.selection.mode,
+        selectedIds: json.selection.resourceIds,
+        loading: false,
+        saving: false
+      });
+    } catch (error) {
+      setResourcePicker((current) => (current ? { ...current, loading: false } : current));
+      setMessage(error instanceof Error ? error.message : "Could not load source resources.");
+    }
+  }
+
+  async function saveResourceSelection() {
+    if (!resourcePicker) {
+      return;
+    }
+    setResourcePicker({ ...resourcePicker, saving: true });
+    setMessage("");
+    try {
+      const selectedResources = resourcePicker.resources.filter((resource) => resourcePicker.selectedIds.includes(resource.id));
+      const response = await fetch(`/api/client/connectors/${resourcePicker.connector.id}/selection`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mode: resourcePicker.mode,
+          resourceIds: resourcePicker.mode === "selected" ? resourcePicker.selectedIds : [],
+          resourceSnapshot: resourcePicker.mode === "selected" ? selectedResources : []
+        })
+      });
+      const json = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) {
+        throw new Error(json?.error ?? "Could not save source selection.");
+      }
+      const connectorsResponse = await fetch("/api/client/connectors", { cache: "no-store" });
+      if (connectorsResponse.ok) {
+        const connectorsJson = (await connectorsResponse.json()) as ConnectorsResponse;
+        setConnectors(connectorsJson.connectors);
+      }
+      setResourcePicker(null);
+      setMessage("Source selection saved.");
+    } catch (error) {
+      setResourcePicker((current) => (current ? { ...current, saving: false } : current));
+      setMessage(error instanceof Error ? error.message : "Could not save source selection.");
+    }
+  }
+
+  function toggleResource(resourceId: string) {
+    setResourcePicker((current) => {
+      if (!current) {
+        return current;
+      }
+      const selected = current.selectedIds.includes(resourceId)
+        ? current.selectedIds.filter((candidate) => candidate !== resourceId)
+        : [...current.selectedIds, resourceId];
+      return { ...current, mode: "selected", selectedIds: selected.filter((candidate) => candidate !== "all") };
+    });
+  }
+
   return (
     <div className="client-settings-backdrop" role="presentation">
       <section aria-label="Client settings" className="client-settings-panel">
@@ -235,11 +343,113 @@ export function ClientSettingsPanel({
                   key={connector.id}
                   connector={connector}
                   syncing={syncingId === connector.id}
+                  onChooseSources={() => void openResourcePicker(connector)}
                   onSync={() => void syncSource(connector.id)}
                 />
               ))}
             </div>
           </section>
+
+          {resourcePicker ? (
+            <section className="mt-5 rounded-md border border-amber/25 bg-amber/[0.045] p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-sm font-semibold text-mist">{resourcePicker.connector.label} sources</div>
+                  <div className="mt-1 text-xs text-muted">Choose what this connector is allowed to import into memory.</div>
+                </div>
+                <button className="text-xs text-muted hover:text-mist" onClick={() => setResourcePicker(null)} type="button">
+                  Close
+                </button>
+              </div>
+
+              {resourcePicker.loading ? (
+                <div className="mt-4 flex items-center gap-2 rounded-md border border-line bg-black/25 p-3 text-xs text-muted">
+                  <Loader2 className="h-4 w-4 animate-spin text-amber" />
+                  Loading available sources...
+                </div>
+              ) : (
+                <>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    <button
+                      className={[
+                        "rounded-md border px-3 py-2 text-left text-xs",
+                        resourcePicker.mode === "all" ? "border-amber/55 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted hover:text-mist"
+                      ].join(" ")}
+                      onClick={() => setResourcePicker({ ...resourcePicker, mode: "all", selectedIds: [] })}
+                      type="button"
+                    >
+                      <span className="block font-semibold">All current and future sources</span>
+                      <span className="mt-1 block">Best for a complete daily assistant.</span>
+                    </button>
+                    <button
+                      className={[
+                        "rounded-md border px-3 py-2 text-left text-xs",
+                        resourcePicker.mode === "selected" ? "border-amber/55 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted hover:text-mist"
+                      ].join(" ")}
+                      onClick={() => setResourcePicker({ ...resourcePicker, mode: "selected" })}
+                      type="button"
+                    >
+                      <span className="block font-semibold">Selected folders, labels, or channels</span>
+                      <span className="mt-1 block">Use this for tighter control.</span>
+                    </button>
+                  </div>
+
+                  <div className="thin-scrollbar mt-4 max-h-64 space-y-2 overflow-auto pr-1">
+                    {resourcePicker.resources
+                      .filter((resource) => resource.type !== "all")
+                      .map((resource) => {
+                        const checked = resourcePicker.selectedIds.includes(resource.id);
+                        return (
+                          <label
+                            key={resource.id}
+                            className={[
+                              "flex cursor-pointer items-start gap-3 rounded-md border p-3 text-xs",
+                              checked
+                                ? "border-cyan/45 bg-cyan/[0.07] text-mist"
+                                : "border-line bg-black/18 text-muted hover:border-white/20 hover:text-mist"
+                            ].join(" ")}
+                          >
+                            <input
+                              checked={checked}
+                              className="mt-0.5 h-4 w-4 accent-[rgb(var(--color-amber))]"
+                              disabled={resourcePicker.mode !== "selected"}
+                              onChange={() => toggleResource(resource.id)}
+                              type="checkbox"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-2 font-medium">
+                                <FolderOpen className="h-3.5 w-3.5 text-amber" />
+                                <span className="truncate">{resource.label}</span>
+                                {typeof resource.count === "number" ? <span className="ml-auto text-muted">{resource.count.toLocaleString()}</span> : null}
+                              </span>
+                              {resource.description ? <span className="mt-1 block text-muted">{resource.description}</span> : null}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    {!resourcePicker.resources.some((resource) => resource.type !== "all") ? (
+                      <div className="rounded-md border border-line bg-black/20 p-3 text-xs text-muted">No selectable resources were returned by this provider.</div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <button
+                      className="flex h-9 items-center gap-2 rounded-md bg-amber px-3 text-xs font-semibold text-black disabled:opacity-60"
+                      disabled={resourcePicker.saving || (resourcePicker.mode === "selected" && resourcePicker.selectedIds.length === 0)}
+                      onClick={() => void saveResourceSelection()}
+                      type="button"
+                    >
+                      {resourcePicker.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                      Save source selection
+                    </button>
+                    <span className="text-xs text-muted">
+                      {resourcePicker.mode === "selected" ? `${resourcePicker.selectedIds.length} selected` : "All sources will sync"}
+                    </span>
+                  </div>
+                </>
+              )}
+            </section>
+          ) : null}
         </div>
       </section>
     </div>
@@ -249,10 +459,12 @@ export function ClientSettingsPanel({
 function SourceConnectorCard({
   connector,
   syncing,
+  onChooseSources,
   onSync
 }: {
   connector: ConnectorStatus;
   syncing: boolean;
+  onChooseSources: () => void;
   onSync: () => void;
 }) {
   const icon = connectorIcon(connector.category, connector.id);
@@ -273,6 +485,11 @@ function SourceConnectorCard({
           </div>
           <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted">{connector.description}</p>
           {connector.accountLabel ? <div className="mt-2 truncate text-xs text-mist">{connector.accountLabel}</div> : null}
+          {connector.connected ? (
+            <div className="mt-2 text-[11px] text-muted">
+              {connector.selectionMode === "selected" ? `${connector.selectedResourceCount ?? 0} selected sources` : "All sources selected"}
+            </div>
+          ) : null}
           {connector.lastSyncAt ? <div className="mt-1 text-[11px] text-muted">Last sync {new Date(connector.lastSyncAt).toLocaleString()}</div> : null}
         </div>
       </div>
@@ -281,15 +498,27 @@ function SourceConnectorCard({
           {connector.connected ? connector.syncStatus ?? "connected" : connector.configured ? "ready" : "setup needed"}
         </span>
         {connector.connected ? (
-          <button
-            className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist disabled:opacity-50"
-            disabled={syncing}
-            onClick={onSync}
-            type="button"
-          >
-            {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Sync
-          </button>
+          <div className="flex items-center gap-2">
+            {connector.id !== "files" ? (
+              <button
+                className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist"
+                onClick={onChooseSources}
+                type="button"
+              >
+                <ListChecks className="h-3.5 w-3.5" />
+                Sources
+              </button>
+            ) : null}
+            <button
+              className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist disabled:opacity-50"
+              disabled={syncing}
+              onClick={onSync}
+              type="button"
+            >
+              {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Sync
+            </button>
+          </div>
         ) : connector.configured ? (
           <a
             className="flex h-8 items-center gap-2 rounded-md border border-amber/35 bg-amber/10 px-2.5 text-xs text-amber hover:bg-amber/15"

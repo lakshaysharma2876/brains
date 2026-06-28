@@ -25,9 +25,21 @@ export interface ClientSourceConnection {
   lastSyncAt?: string | null;
   scope?: string | null;
   expiresAt?: string | null;
+  resourceSelectionMode?: "all" | "selected";
+  selectedResourceIds?: string[];
+  resourceSnapshot?: ConnectorResource[];
   rawMetadata?: Record<string, unknown> | null;
   accessTokenEncrypted?: string | null;
   refreshTokenEncrypted?: string | null;
+}
+
+export interface ConnectorResource {
+  id: string;
+  label: string;
+  type: "all" | "folder" | "label" | "channel" | "team" | "board" | "file";
+  description?: string;
+  parentId?: string;
+  count?: number;
 }
 
 export interface SourceConnectorDefinition {
@@ -55,6 +67,8 @@ export interface PublicConnectorStatus {
   syncStatus?: ConnectorSyncStatus;
   connectedAt?: string;
   lastSyncAt?: string | null;
+  selectionMode?: "all" | "selected";
+  selectedResourceCount?: number;
 }
 
 export interface SourceSyncResult {
@@ -264,7 +278,7 @@ export async function saveClientSettings(input: { assistantName?: string; dailyS
 export async function listClientConnections(): Promise<ClientSourceConnection[]> {
   const supabase = getSupabaseConfig();
   if (supabase) {
-    const rows = await supabaseRequest<Array<{
+    type ClientSourceConnectionRow = {
       client_id: string;
       provider: ClientConnectorId;
       provider_account_id: string | null;
@@ -275,14 +289,31 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
       last_sync_at: string | null;
       scope: string | null;
       expires_at: string | null;
+      resource_selection_mode: "all" | "selected" | null;
+      selected_resource_ids: string[] | null;
+      resource_snapshot: ConnectorResource[] | null;
       raw_metadata: Record<string, unknown> | null;
       access_token_encrypted: string | null;
       refresh_token_encrypted: string | null;
-    }>>(
-      `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted`,
-      { method: "GET" },
-      supabase
-    );
+    };
+    let rows: ClientSourceConnectionRow[];
+    try {
+      rows = await supabaseRequest<ClientSourceConnectionRow[]>(
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,resource_selection_mode,selected_resource_ids,resource_snapshot,raw_metadata,access_token_encrypted,refresh_token_encrypted`,
+        { method: "GET" },
+        supabase
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (!message.includes("resource_selection_mode") && !message.includes("selected_resource_ids") && !message.includes("resource_snapshot")) {
+        throw error;
+      }
+      rows = await supabaseRequest<ClientSourceConnectionRow[]>(
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted`,
+        { method: "GET" },
+        supabase
+      );
+    }
     return rows.map((row) => ({
       clientId: row.client_id,
       provider: row.provider,
@@ -294,6 +325,9 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
       lastSyncAt: row.last_sync_at,
       scope: row.scope,
       expiresAt: row.expires_at,
+      resourceSelectionMode: row.resource_selection_mode ?? "all",
+      selectedResourceIds: row.selected_resource_ids ?? [],
+      resourceSnapshot: row.resource_snapshot ?? [],
       rawMetadata: row.raw_metadata,
       accessTokenEncrypted: row.access_token_encrypted,
       refreshTokenEncrypted: row.refresh_token_encrypted
@@ -311,36 +345,44 @@ export async function upsertClientConnection(connection: ClientSourceConnection)
     accountLabel: connection.accountLabel || getSourceConnector(connection.provider)?.label || connection.provider,
     status: connection.status ?? "connected",
     syncStatus: connection.syncStatus ?? "idle",
-    connectedAt: connection.connectedAt || new Date().toISOString()
+    connectedAt: connection.connectedAt || new Date().toISOString(),
+    resourceSelectionMode: connection.resourceSelectionMode ?? "all",
+    selectedResourceIds: connection.selectedResourceIds ?? [],
+    resourceSnapshot: connection.resourceSnapshot ?? []
   };
 
   const supabase = getSupabaseConfig();
   if (supabase) {
-    await supabaseRequest(
-      "/rest/v1/client_source_connections?on_conflict=client_id,provider",
-      {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates" },
-        body: JSON.stringify([
-          {
-            client_id: normalized.clientId,
-            provider: normalized.provider,
-            provider_account_id: normalized.providerAccountId,
-            account_label: normalized.accountLabel,
-            status: normalized.status,
-            sync_status: normalized.syncStatus,
-            connected_at: normalized.connectedAt,
-            last_sync_at: normalized.lastSyncAt ?? null,
-            scope: normalized.scope ?? null,
-            expires_at: normalized.expiresAt ?? null,
-            raw_metadata: normalized.rawMetadata ?? null,
-            access_token_encrypted: normalized.accessTokenEncrypted ?? null,
-            refresh_token_encrypted: normalized.refreshTokenEncrypted ?? null
-          }
-        ])
-      },
-      supabase
-    );
+    const row = {
+      client_id: normalized.clientId,
+      provider: normalized.provider,
+      provider_account_id: normalized.providerAccountId,
+      account_label: normalized.accountLabel,
+      status: normalized.status,
+      sync_status: normalized.syncStatus,
+      connected_at: normalized.connectedAt,
+      last_sync_at: normalized.lastSyncAt ?? null,
+      scope: normalized.scope ?? null,
+      expires_at: normalized.expiresAt ?? null,
+      resource_selection_mode: normalized.resourceSelectionMode ?? "all",
+      selected_resource_ids: normalized.selectedResourceIds ?? [],
+      resource_snapshot: normalized.resourceSnapshot ?? [],
+      raw_metadata: normalized.rawMetadata ?? null,
+      access_token_encrypted: normalized.accessTokenEncrypted ?? null,
+      refresh_token_encrypted: normalized.refreshTokenEncrypted ?? null
+    };
+    try {
+      await upsertConnectionRow(row, supabase);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (!message.includes("resource_selection_mode") && !message.includes("selected_resource_ids") && !message.includes("resource_snapshot")) {
+        throw error;
+      }
+      const legacyRow = Object.fromEntries(
+        Object.entries(row).filter(([key]) => !["resource_selection_mode", "selected_resource_ids", "resource_snapshot"].includes(key))
+      );
+      await upsertConnectionRow(legacyRow, supabase);
+    }
     return normalized;
   }
 
@@ -439,6 +481,70 @@ export async function syncClientSources(provider?: ClientConnectorId): Promise<S
   return result;
 }
 
+export async function listConnectorResources(provider: ClientConnectorId): Promise<ConnectorResource[]> {
+  const connection = (await listClientConnections()).find((candidate) => candidate.provider === provider);
+  if (!connection) {
+    throw new Error("Connect this source before choosing data.");
+  }
+  if (provider === "files") {
+    return [
+      {
+        id: "managed-upload",
+        label: "Managed file intake",
+        type: "all",
+        description: "Send new files to Misty for verified ingestion and memory updates."
+      }
+    ];
+  }
+  const accessToken = decryptSecret(connection.accessTokenEncrypted);
+  if (!accessToken) {
+    throw new Error(`${provider} does not have a usable access token.`);
+  }
+
+  switch (provider) {
+    case "gmail":
+      return listGmailResources(accessToken);
+    case "google-drive":
+      return listGoogleDriveResources(accessToken);
+    case "outlook":
+      return listOutlookResources(accessToken);
+    case "onedrive":
+      return listOneDriveResources(accessToken);
+    case "teams":
+      return listTeamsResources(accessToken);
+    case "slack":
+      return listSlackResources(accessToken);
+    case "monday":
+      return listMondayResources(accessToken);
+    default:
+      return [];
+  }
+}
+
+export async function saveConnectorSelection(
+  provider: ClientConnectorId,
+  input: { mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[] }
+): Promise<ClientSourceConnection> {
+  const connection = (await listClientConnections()).find((candidate) => candidate.provider === provider);
+  if (!connection) {
+    throw new Error("Connect this source before choosing data.");
+  }
+  const mode = input.mode === "selected" ? "selected" : "all";
+  const resourceIds =
+    mode === "selected" ? Array.from(new Set((input.resourceIds ?? []).filter((id) => id && id !== "all"))).slice(0, 200) : [];
+  const snapshot = (input.resourceSnapshot ?? []).filter((resource) => resourceIds.includes(resource.id)).slice(0, 200);
+  return upsertClientConnection({
+    ...connection,
+    resourceSelectionMode: mode,
+    selectedResourceIds: resourceIds,
+    resourceSnapshot: snapshot,
+    rawMetadata: {
+      ...(connection.rawMetadata ?? {}),
+      latestResourceSelectionAt: new Date().toISOString()
+    }
+  });
+}
+
 export function publicConnectorStatuses(connections: ClientSourceConnection[]): PublicConnectorStatus[] {
   const byProvider = new Map(connections.map((connection) => [connection.provider, connection]));
   return CONNECTORS.map((connector) => {
@@ -455,7 +561,9 @@ export function publicConnectorStatuses(connections: ClientSourceConnection[]): 
       status: connection?.status,
       syncStatus: connection?.syncStatus,
       connectedAt: connection?.connectedAt,
-      lastSyncAt: connection?.lastSyncAt
+      lastSyncAt: connection?.lastSyncAt,
+      selectionMode: connection?.resourceSelectionMode ?? "all",
+      selectedResourceCount: connection?.selectedResourceIds?.length ?? 0
     };
   });
 }
@@ -532,6 +640,9 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
     lastSyncAt: null,
     scope: token.scope ?? connector.scopes.join(" "),
     expiresAt,
+    resourceSelectionMode: "all",
+    selectedResourceIds: [],
+    resourceSnapshot: [],
     rawMetadata: { oauthProvider: connector.oauthProvider, profile },
     accessTokenEncrypted: encryptSecret(accessToken),
     refreshTokenEncrypted: encryptSecret(token.refresh_token)
@@ -663,6 +774,129 @@ function decryptSecret(value: string | null | undefined): string | null {
   return Buffer.concat([decipher.update(Buffer.from(encryptedValue, "base64url")), decipher.final()]).toString("utf8");
 }
 
+function allResource(label: string, description: string): ConnectorResource {
+  return { id: "all", label, type: "all", description };
+}
+
+async function listGmailResources(accessToken: string): Promise<ConnectorResource[]> {
+  const json = await providerJson<{
+    labels?: Array<{ id: string; name?: string; type?: string; messagesTotal?: number }>;
+  }>("https://gmail.googleapis.com/gmail/v1/users/me/labels", accessToken);
+  const labels = (json.labels ?? [])
+    .filter((label) => label.id && label.id !== "CHAT")
+    .map((label) => ({
+      id: label.id,
+      label: label.name ?? label.id,
+      type: "label" as const,
+      description: label.type === "system" ? "Gmail system label" : "Custom Gmail label",
+      count: label.messagesTotal
+    }));
+  return [allResource("All Gmail", "All readable Gmail messages and labels."), ...labels];
+}
+
+async function listGoogleDriveResources(accessToken: string): Promise<ConnectorResource[]> {
+  const q = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const json = await providerJson<{ files?: GoogleDriveFile[] }>(
+    `https://www.googleapis.com/drive/v3/files?pageSize=100&q=${q}&fields=files(id,name,mimeType,modifiedTime,webViewLink)`,
+    accessToken
+  );
+  const folders = (json.files ?? []).map((folder) => ({
+    id: folder.id,
+    label: folder.name,
+    type: "folder" as const,
+    description: "Google Drive folder"
+  }));
+  return [allResource("All Google Drive", "All recent readable Drive files."), ...folders];
+}
+
+async function listOutlookResources(accessToken: string): Promise<ConnectorResource[]> {
+  const json = await providerJson<{
+    value?: Array<{ id: string; displayName?: string; totalItemCount?: number; parentFolderId?: string }>;
+  }>(
+    "https://graph.microsoft.com/v1.0/me/mailFolders?$top=100&$select=id,displayName,totalItemCount,parentFolderId",
+    accessToken
+  );
+  const folders = (json.value ?? []).map((folder) => ({
+    id: folder.id,
+    label: folder.displayName ?? folder.id,
+    type: "folder" as const,
+    description: "Outlook mail folder",
+    parentId: folder.parentFolderId,
+    count: folder.totalItemCount
+  }));
+  return [allResource("All Outlook", "All recent readable Outlook mail."), ...folders];
+}
+
+async function listOneDriveResources(accessToken: string): Promise<ConnectorResource[]> {
+  const json = await providerJson<{ value?: OneDriveItem[] }>(
+    "https://graph.microsoft.com/v1.0/me/drive/root/children?$top=100&$select=id,name,lastModifiedDateTime,webUrl,size,file,folder",
+    accessToken
+  );
+  const folders = (json.value ?? [])
+    .filter((item) => item.folder)
+    .map((folder) => ({
+      id: folder.id,
+      label: folder.name,
+      type: "folder" as const,
+      description: "OneDrive folder",
+      count: folder.folder?.childCount
+    }));
+  return [allResource("All OneDrive", "All recent readable OneDrive files."), ...folders];
+}
+
+async function listTeamsResources(accessToken: string): Promise<ConnectorResource[]> {
+  const json = await providerJson<{ value?: Array<{ id: string; displayName?: string; description?: string }> }>(
+    "https://graph.microsoft.com/v1.0/me/joinedTeams?$top=100",
+    accessToken
+  );
+  const teams = (json.value ?? []).map((team) => ({
+    id: team.id,
+    label: team.displayName ?? team.id,
+    type: "team" as const,
+    description: team.description ?? "Microsoft Teams team"
+  }));
+  return [allResource("All Teams", "All readable joined Teams metadata and channels."), ...teams];
+}
+
+async function listSlackResources(accessToken: string): Promise<ConnectorResource[]> {
+  const json = await providerJson<{ ok?: boolean; channels?: Array<{ id: string; name?: string; is_channel?: boolean; is_group?: boolean; is_im?: boolean }> }>(
+    "https://slack.com/api/conversations.list?limit=100&types=public_channel,private_channel,mpim,im",
+    accessToken
+  );
+  const channels = (json.channels ?? []).map((channel) => ({
+    id: channel.id,
+    label: channel.name ? `#${channel.name}` : channel.id,
+    type: "channel" as const,
+    description: channel.is_im ? "Slack direct message" : "Slack conversation"
+  }));
+  return [allResource("All Slack", "All readable Slack conversations."), ...channels];
+}
+
+async function listMondayResources(accessToken: string): Promise<ConnectorResource[]> {
+  const response = await fetch("https://api.monday.com/v2", {
+    method: "POST",
+    headers: {
+      authorization: accessToken,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ query: "{ boards(limit: 100) { id name description updated_at } }" })
+  });
+  const json = (await response.json()) as {
+    data?: { boards?: Array<{ id: string; name: string; description?: string }> };
+    errors?: unknown;
+  };
+  if (!response.ok || json.errors) {
+    throw new Error(`Monday.com resources failed: ${JSON.stringify(json.errors ?? {}).slice(0, 300)}`);
+  }
+  const boards = (json.data?.boards ?? []).map((board) => ({
+    id: board.id,
+    label: board.name,
+    type: "board" as const,
+    description: board.description || "Monday.com board"
+  }));
+  return [allResource("All Monday.com", "All readable Monday.com boards."), ...boards];
+}
+
 async function fetchConnectionMemories(connection: ClientSourceConnection): Promise<SourceMemory[]> {
   if (connection.provider === "files") {
     return [];
@@ -671,33 +905,55 @@ async function fetchConnectionMemories(connection: ClientSourceConnection): Prom
   if (!accessToken) {
     throw new Error(`${connection.provider} does not have a usable access token.`);
   }
+  const resourceIds = selectedResourceIds(connection);
+  if (resourceIds && resourceIds.length === 0) {
+    return [];
+  }
   switch (connection.provider) {
     case "gmail":
-      return fetchGmailMemories(accessToken);
+      return fetchGmailMemories(accessToken, resourceIds);
     case "google-drive":
-      return fetchGoogleDriveMemories(accessToken);
+      return fetchGoogleDriveMemories(accessToken, resourceIds);
     case "outlook":
-      return fetchOutlookMemories(accessToken);
+      return fetchOutlookMemories(accessToken, resourceIds);
     case "onedrive":
-      return fetchOneDriveMemories(accessToken);
+      return fetchOneDriveMemories(accessToken, resourceIds);
     case "teams":
-      return fetchTeamsMemories(accessToken);
+      return fetchTeamsMemories(accessToken, resourceIds);
     case "slack":
-      return fetchSlackMemories(accessToken);
+      return fetchSlackMemories(accessToken, resourceIds);
     case "monday":
-      return fetchMondayMemories(accessToken);
+      return fetchMondayMemories(accessToken, resourceIds);
     default:
       return [];
   }
 }
 
-async function fetchGmailMemories(accessToken: string): Promise<SourceMemory[]> {
+function selectedResourceIds(connection: ClientSourceConnection): string[] | null {
+  if (connection.resourceSelectionMode !== "selected") {
+    return null;
+  }
+  return (connection.selectedResourceIds ?? []).filter((id) => id && id !== "all");
+}
+
+async function fetchGmailMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
   const query = encodeURIComponent("newer_than:2d");
-  const list = await providerJson<{ messages?: Array<{ id: string }> }>(
-    `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=${query}`,
-    accessToken
-  );
-  const messages = list.messages ?? [];
+  const lists = resourceIds?.length
+    ? await Promise.all(
+        resourceIds.map((labelId) =>
+          providerJson<{ messages?: Array<{ id: string }> }>(
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=${query}&labelIds=${encodeURIComponent(labelId)}`,
+            accessToken
+          )
+        )
+      )
+    : [
+        await providerJson<{ messages?: Array<{ id: string }> }>(
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=${query}`,
+          accessToken
+        )
+      ];
+  const messages = Array.from(new Map(lists.flatMap((list) => list.messages ?? []).map((message) => [message.id, message])).values()).slice(0, 30);
   const memories: SourceMemory[] = [];
   for (const message of messages) {
     const detail = await providerJson<GmailMessage>(
@@ -725,15 +981,22 @@ async function fetchGmailMemories(accessToken: string): Promise<SourceMemory[]> 
   return memories;
 }
 
-async function fetchGoogleDriveMemories(accessToken: string): Promise<SourceMemory[]> {
+async function fetchGoogleDriveMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
   const modifiedAfter = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const q = encodeURIComponent(`trashed=false and modifiedTime > '${modifiedAfter}'`);
-  const list = await providerJson<{ files?: GoogleDriveFile[] }>(
-    `https://www.googleapis.com/drive/v3/files?pageSize=20&q=${q}&fields=files(id,name,mimeType,modifiedTime,webViewLink,size)`,
-    accessToken
+  const queries = resourceIds?.length
+    ? resourceIds.map((folderId) => `'${folderId.replace(/'/g, "\\'")}' in parents and trashed=false and modifiedTime > '${modifiedAfter}'`)
+    : [`trashed=false and modifiedTime > '${modifiedAfter}'`];
+  const lists = await Promise.all(
+    queries.map((folderQuery) =>
+      providerJson<{ files?: GoogleDriveFile[] }>(
+        `https://www.googleapis.com/drive/v3/files?pageSize=20&q=${encodeURIComponent(folderQuery)}&fields=files(id,name,mimeType,modifiedTime,webViewLink,size)`,
+        accessToken
+      )
+    )
   );
+  const files = Array.from(new Map(lists.flatMap((list) => list.files ?? []).map((file) => [file.id, file])).values()).slice(0, 40);
   const memories: SourceMemory[] = [];
-  for (const file of list.files ?? []) {
+  for (const file of files) {
     const content = await readGoogleDriveFileText(accessToken, file);
     memories.push({
       id: `google-drive-${file.id}`,
@@ -748,12 +1011,18 @@ async function fetchGoogleDriveMemories(accessToken: string): Promise<SourceMemo
   return memories;
 }
 
-async function fetchOutlookMemories(accessToken: string): Promise<SourceMemory[]> {
-  const json = await providerJson<{ value?: MicrosoftMessage[] }>(
-    "https://graph.microsoft.com/v1.0/me/messages?$top=20&$orderby=receivedDateTime%20desc&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,webLink",
-    accessToken
-  );
-  return (json.value ?? []).map((message) => ({
+async function fetchOutlookMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+  const urls = resourceIds?.length
+    ? resourceIds.map(
+        (folderId) =>
+          `https://graph.microsoft.com/v1.0/me/mailFolders/${encodeURIComponent(folderId)}/messages?$top=20&$orderby=receivedDateTime%20desc&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,webLink`
+      )
+    : [
+        "https://graph.microsoft.com/v1.0/me/messages?$top=20&$orderby=receivedDateTime%20desc&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,webLink"
+      ];
+  const lists = await Promise.all(urls.map((url) => providerJson<{ value?: MicrosoftMessage[] }>(url, accessToken)));
+  const messages = Array.from(new Map(lists.flatMap((list) => list.value ?? []).map((message) => [message.id, message])).values()).slice(0, 40);
+  return messages.map((message) => ({
     id: `outlook-${message.id}`,
     title: message.subject || "Outlook message",
     sourceName: "Outlook",
@@ -768,13 +1037,20 @@ async function fetchOutlookMemories(accessToken: string): Promise<SourceMemory[]
   }));
 }
 
-async function fetchOneDriveMemories(accessToken: string): Promise<SourceMemory[]> {
-  const json = await providerJson<{ value?: OneDriveItem[] }>(
-    "https://graph.microsoft.com/v1.0/me/drive/recent?$top=20&$select=id,name,lastModifiedDateTime,webUrl,size,file",
-    accessToken
-  );
+async function fetchOneDriveMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+  const urls = resourceIds?.length
+    ? resourceIds.map(
+        (folderId) =>
+          `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(folderId)}/children?$top=20&$select=id,name,lastModifiedDateTime,webUrl,size,file,folder`
+      )
+    : ["https://graph.microsoft.com/v1.0/me/drive/recent?$top=20&$select=id,name,lastModifiedDateTime,webUrl,size,file,folder"];
+  const lists = await Promise.all(urls.map((url) => providerJson<{ value?: OneDriveItem[] }>(url, accessToken)));
+  const items = Array.from(new Map(lists.flatMap((list) => list.value ?? []).map((item) => [item.id, item])).values()).slice(0, 40);
   const memories: SourceMemory[] = [];
-  for (const item of json.value ?? []) {
+  for (const item of items) {
+    if (!item.file) {
+      continue;
+    }
     const content = await readOneDriveItemText(accessToken, item);
     memories.push({
       id: `onedrive-${item.id}`,
@@ -789,25 +1065,66 @@ async function fetchOneDriveMemories(accessToken: string): Promise<SourceMemory[
   return memories;
 }
 
-async function fetchTeamsMemories(accessToken: string): Promise<SourceMemory[]> {
+async function fetchTeamsMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
   const json = await providerJson<{ value?: Array<{ id: string; displayName?: string; description?: string }> }>(
     "https://graph.microsoft.com/v1.0/me/joinedTeams?$top=20",
     accessToken
   );
-  return (json.value ?? []).map((team) => ({
-    id: `teams-${team.id}`,
-    title: team.displayName ?? "Microsoft Teams team",
-    sourceName: "Microsoft Teams",
-    createdAt: new Date().toISOString(),
-    content: `Team: ${team.displayName ?? ""}\nDescription: ${team.description ?? ""}`
-  }));
+  const teams = resourceIds?.length ? (json.value ?? []).filter((team) => resourceIds.includes(team.id)) : json.value ?? [];
+  const memories: SourceMemory[] = [];
+  for (const team of teams.slice(0, 12)) {
+    try {
+      const channels = await providerJson<{ value?: Array<{ id: string; displayName?: string; description?: string }> }>(
+        `https://graph.microsoft.com/v1.0/teams/${encodeURIComponent(team.id)}/channels?$top=20`,
+        accessToken
+      );
+      for (const channel of (channels.value ?? []).slice(0, 8)) {
+        const messages = await providerJson<{ value?: TeamsMessage[] }>(
+          `https://graph.microsoft.com/v1.0/teams/${encodeURIComponent(team.id)}/channels/${encodeURIComponent(channel.id)}/messages?$top=20`,
+          accessToken
+        );
+        const content = (messages.value ?? [])
+          .map((message) => {
+            const author = message.from?.user?.displayName ?? message.from?.application?.displayName ?? "Teams user";
+            return `[${message.createdDateTime ?? "unknown"}] ${author}: ${stripHtml(message.body?.content ?? "")}`;
+          })
+          .join("\n");
+        memories.push({
+          id: `teams-${team.id}-${channel.id}`,
+          title: `${team.displayName ?? "Team"} / ${channel.displayName ?? "Channel"}`,
+          sourceName: "Microsoft Teams",
+          createdAt: new Date().toISOString(),
+          content:
+            content ||
+            `Team: ${team.displayName ?? ""}\nChannel: ${channel.displayName ?? ""}\nDescription: ${channel.description ?? team.description ?? ""}`,
+          metadata: { teamId: team.id, channelId: channel.id }
+        });
+      }
+    } catch (error) {
+      memories.push({
+        id: `teams-${team.id}`,
+        title: team.displayName ?? "Microsoft Teams team",
+        sourceName: "Microsoft Teams",
+        createdAt: new Date().toISOString(),
+        content: [
+          `Team: ${team.displayName ?? ""}`,
+          `Description: ${team.description ?? ""}`,
+          "",
+          `Channel message import needs additional Microsoft Graph consent: ${error instanceof Error ? error.message : "unknown error"}`
+        ].join("\n")
+      });
+    }
+  }
+  return memories;
 }
 
-async function fetchSlackMemories(accessToken: string): Promise<SourceMemory[]> {
-  const channels = await providerJson<{ ok?: boolean; channels?: Array<{ id: string; name?: string }> }>(
-    "https://slack.com/api/conversations.list?limit=8&types=public_channel,private_channel,mpim,im",
-    accessToken
-  );
+async function fetchSlackMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+  const channels = resourceIds?.length
+    ? { channels: resourceIds.map((id) => ({ id, name: id })) }
+    : await providerJson<{ ok?: boolean; channels?: Array<{ id: string; name?: string }> }>(
+        "https://slack.com/api/conversations.list?limit=8&types=public_channel,private_channel,mpim,im",
+        accessToken
+      );
   const memories: SourceMemory[] = [];
   for (const channel of channels.channels ?? []) {
     const history = await providerJson<{ ok?: boolean; messages?: Array<{ ts: string; text?: string; user?: string }> }>(
@@ -827,7 +1144,8 @@ async function fetchSlackMemories(accessToken: string): Promise<SourceMemory[]> 
   return memories;
 }
 
-async function fetchMondayMemories(accessToken: string): Promise<SourceMemory[]> {
+async function fetchMondayMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+  const boardsArgs = resourceIds?.length ? `(ids: [${resourceIds.map((id) => JSON.stringify(id)).join(", ")}])` : "(limit: 10)";
   const response = await fetch("https://api.monday.com/v2", {
     method: "POST",
     headers: {
@@ -835,7 +1153,7 @@ async function fetchMondayMemories(accessToken: string): Promise<SourceMemory[]>
       "content-type": "application/json"
     },
     body: JSON.stringify({
-      query: "{ boards(limit: 10) { id name description updated_at items_page(limit: 10) { items { id name updated_at } } } }"
+      query: `{ boards${boardsArgs} { id name description updated_at items_page(limit: 10) { items { id name updated_at } } } }`
     })
   });
   const json = (await response.json()) as {
@@ -1037,6 +1355,16 @@ interface MicrosoftMessage {
   webLink?: string;
 }
 
+interface TeamsMessage {
+  id: string;
+  createdDateTime?: string;
+  body?: { content?: string };
+  from?: {
+    user?: { displayName?: string };
+    application?: { displayName?: string };
+  };
+}
+
 interface OneDriveItem {
   id: string;
   name: string;
@@ -1044,6 +1372,7 @@ interface OneDriveItem {
   webUrl?: string;
   size?: number;
   file?: { mimeType?: string };
+  folder?: { childCount?: number };
 }
 
 function signState(payload: Record<string, unknown>): string {
@@ -1083,6 +1412,18 @@ function getSupabaseConfig(): { url: string; key: string } | null {
   const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
+}
+
+async function upsertConnectionRow(row: Record<string, unknown>, config: { url: string; key: string }): Promise<void> {
+  await supabaseRequest(
+    "/rest/v1/client_source_connections?on_conflict=client_id,provider",
+    {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: JSON.stringify([row])
+    },
+    config
+  );
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: { url: string; key: string }): Promise<T> {
