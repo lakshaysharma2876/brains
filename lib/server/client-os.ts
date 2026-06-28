@@ -80,6 +80,31 @@ export interface SourceSyncResult {
   connections: ClientSourceConnection[];
 }
 
+export interface ClientSourceOverview {
+  clientId: string;
+  assistantName: string;
+  dailySyncEnabled: boolean;
+  generatedAt: string;
+  connectors: PublicConnectorStatus[];
+  connections: Array<{
+    provider: ClientConnectorId;
+    label: string;
+    accountLabel: string;
+    status: ConnectorStatus;
+    syncStatus: ConnectorSyncStatus;
+    connectedAt: string;
+    lastSyncAt?: string | null;
+    selectionMode: "all" | "selected";
+    selectedResourceCount: number;
+    selectedResources: ConnectorResource[];
+    latestRefreshStartedAt?: string;
+    latestRefreshCompletedAt?: string;
+    latestRefreshError?: string;
+    latestIngestedMemories?: number;
+    latestOpenAIFileId?: string;
+  }>;
+}
+
 interface SourceMemory {
   id: string;
   title: string;
@@ -566,6 +591,31 @@ export function publicConnectorStatuses(connections: ClientSourceConnection[]): 
       selectedResourceCount: connection?.selectedResourceIds?.length ?? 0
     };
   });
+}
+
+export async function getClientSourceOverview(): Promise<ClientSourceOverview> {
+  const [settings, connections] = await Promise.all([getClientSettings(), listClientConnections()]);
+  const connectorLabels = new Map(CONNECTORS.map((connector) => [connector.id, connector.label]));
+  return {
+    clientId: settings.clientId,
+    assistantName: settings.assistantName,
+    dailySyncEnabled: settings.dailySyncEnabled,
+    generatedAt: new Date().toISOString(),
+    connectors: publicConnectorStatuses(connections),
+    connections: connections.map((connection) => ({
+      provider: connection.provider,
+      label: connectorLabels.get(connection.provider) ?? connection.provider,
+      accountLabel: connection.accountLabel,
+      status: connection.status,
+      syncStatus: connection.syncStatus,
+      connectedAt: connection.connectedAt,
+      lastSyncAt: connection.lastSyncAt,
+      selectionMode: connection.resourceSelectionMode ?? "all",
+      selectedResourceCount: connection.selectedResourceIds?.length ?? 0,
+      selectedResources: connection.resourceSnapshot ?? [],
+      ...publicRefreshMetadata(connection.rawMetadata)
+    }))
+  };
 }
 
 export function isConnectorConfigured(connector: SourceConnectorDefinition): boolean {
@@ -1315,6 +1365,17 @@ function stripHtml(value: string): string {
 function parseProviderDate(value: string | undefined): string {
   const timestamp = value ? Date.parse(value) : NaN;
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : new Date().toISOString();
+}
+
+function publicRefreshMetadata(metadata: Record<string, unknown> | null | undefined) {
+  const latestIngestedMemories = Number(metadata?.latestIngestedMemories);
+  return {
+    latestRefreshStartedAt: typeof metadata?.latestRefreshStartedAt === "string" ? metadata.latestRefreshStartedAt : undefined,
+    latestRefreshCompletedAt: typeof metadata?.latestRefreshCompletedAt === "string" ? metadata.latestRefreshCompletedAt : undefined,
+    latestRefreshError: typeof metadata?.latestRefreshError === "string" ? metadata.latestRefreshError : undefined,
+    latestIngestedMemories: Number.isFinite(latestIngestedMemories) ? latestIngestedMemories : undefined,
+    latestOpenAIFileId: typeof metadata?.latestOpenAIFileId === "string" ? metadata.latestOpenAIFileId : undefined
+  };
 }
 
 interface GmailMessage {

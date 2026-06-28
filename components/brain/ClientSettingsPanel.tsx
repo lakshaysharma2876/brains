@@ -84,6 +84,7 @@ export function ClientSettingsPanel({
   const [saving, setSaving] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [sourceNotices, setSourceNotices] = useState<Record<string, { tone: "success" | "error" | "info"; text: string }>>({});
   const [resourcePicker, setResourcePicker] = useState<{
     connector: ConnectorStatus;
     resources: ConnectorResource[];
@@ -91,6 +92,7 @@ export function ClientSettingsPanel({
     selectedIds: string[];
     loading: boolean;
     saving: boolean;
+    error?: string;
   } | null>(null);
 
   const connectedCount = useMemo(() => connectors.filter((connector) => connector.connected).length, [connectors]);
@@ -159,6 +161,9 @@ export function ClientSettingsPanel({
   async function syncSource(connectorId?: string) {
     setSyncingId(connectorId ?? "all");
     setMessage("");
+    if (connectorId) {
+      setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "info", text: "Sync started. Tony G is reading this source now." } }));
+    }
     try {
       const response = await fetch(connectorId ? `/api/client/connectors/${connectorId}/sync` : "/api/client/source-sync", {
         method: "POST"
@@ -174,13 +179,25 @@ export function ClientSettingsPanel({
         setConnectors(json.connectors);
       }
       if (syncResult?.errors?.length) {
-        setMessage(syncResult.errors.map((error) => `${error.provider}: ${error.message}`).join(" "));
+        const errorText = syncResult.errors.map((error) => `${error.provider}: ${error.message}`).join(" ");
+        setMessage(errorText);
+        for (const syncError of syncResult.errors) {
+          setSourceNotices((current) => ({ ...current, [syncError.provider]: { tone: "error", text: syncError.message } }));
+        }
       } else {
         const count = syncResult?.ingestedMemories ?? 0;
-        setMessage(connectorId ? `Source sync complete. ${count} new memories sent for indexing.` : `Sync complete. ${count} new memories sent for indexing.`);
+        const successText = connectorId ? `Sync complete. ${count} new memories sent for indexing.` : `Sync complete. ${count} new memories sent for indexing.`;
+        setMessage(successText);
+        if (connectorId) {
+          setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "success", text: successText } }));
+        }
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Source sync failed.");
+      const errorText = error instanceof Error ? error.message : "Source sync failed.";
+      setMessage(errorText);
+      if (connectorId) {
+        setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "error", text: errorText } }));
+      }
     } finally {
       setSyncingId(null);
     }
@@ -202,20 +219,31 @@ export function ClientSettingsPanel({
     try {
       const response = await fetch(`/api/client/connectors/${connector.id}/resources`, { cache: "no-store" });
       const json = (await response.json().catch(() => null)) as Partial<ResourcesResponse> & { error?: string } | null;
-      if (!response.ok || !json || json.error || !Array.isArray(json.resources) || !json.selection) {
+      const resources = json?.resources;
+      const selection = json?.selection;
+      if (!response.ok || !json || json.error || !Array.isArray(resources) || !selection) {
         throw new Error((json as { error?: string } | null)?.error ?? "Could not load source resources.");
       }
       setResourcePicker({
         connector,
-        resources: json.resources,
-        mode: json.selection.mode,
-        selectedIds: json.selection.resourceIds,
+        resources,
+        mode: selection.mode,
+        selectedIds: selection.resourceIds,
         loading: false,
         saving: false
       });
+      setSourceNotices((current) => ({
+        ...current,
+        [connector.id]: {
+          tone: "success",
+          text: `${resources.filter((resource) => resource.type !== "all").length.toLocaleString()} selectable sources loaded.`
+        }
+      }));
     } catch (error) {
-      setResourcePicker((current) => (current ? { ...current, loading: false } : current));
-      setMessage(error instanceof Error ? error.message : "Could not load source resources.");
+      const errorText = error instanceof Error ? error.message : "Could not load source resources.";
+      setResourcePicker((current) => (current ? { ...current, loading: false, error: errorText } : current));
+      setSourceNotices((current) => ({ ...current, [connector.id]: { tone: "error", text: errorText } }));
+      setMessage(errorText);
     }
   }
 
@@ -247,9 +275,15 @@ export function ClientSettingsPanel({
       }
       setResourcePicker(null);
       setMessage("Source selection saved.");
+      setSourceNotices((current) => ({
+        ...current,
+        [resourcePicker.connector.id]: { tone: "success", text: "Source selection saved. Sync this source when ready." }
+      }));
     } catch (error) {
-      setResourcePicker((current) => (current ? { ...current, saving: false } : current));
-      setMessage(error instanceof Error ? error.message : "Could not save source selection.");
+      const errorText = error instanceof Error ? error.message : "Could not save source selection.";
+      setResourcePicker((current) => (current ? { ...current, saving: false, error: errorText } : current));
+      setSourceNotices((current) => ({ ...current, [resourcePicker.connector.id]: { tone: "error", text: errorText } }));
+      setMessage(errorText);
     }
   }
 
@@ -342,6 +376,7 @@ export function ClientSettingsPanel({
                 <SourceConnectorCard
                   key={connector.id}
                   connector={connector}
+                  notice={sourceNotices[connector.id]}
                   syncing={syncingId === connector.id}
                   onChooseSources={() => void openResourcePicker(connector)}
                   onSync={() => void syncSource(connector.id)}
@@ -361,6 +396,12 @@ export function ClientSettingsPanel({
                   Close
                 </button>
               </div>
+
+              {resourcePicker.error ? (
+                <div className="mt-4 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-xs leading-5 text-red-100">
+                  {resourcePicker.error}
+                </div>
+              ) : null}
 
               {resourcePicker.loading ? (
                 <div className="mt-4 flex items-center gap-2 rounded-md border border-line bg-black/25 p-3 text-xs text-muted">
@@ -458,11 +499,13 @@ export function ClientSettingsPanel({
 
 function SourceConnectorCard({
   connector,
+  notice,
   syncing,
   onChooseSources,
   onSync
 }: {
   connector: ConnectorStatus;
+  notice?: { tone: "success" | "error" | "info"; text: string };
   syncing: boolean;
   onChooseSources: () => void;
   onSync: () => void;
@@ -535,6 +578,20 @@ function SourceConnectorCard({
           </a>
         )}
       </div>
+      {notice ? (
+        <div
+          className={[
+            "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-5",
+            notice.tone === "error"
+              ? "border-red-500/35 bg-red-500/10 text-red-100"
+              : notice.tone === "success"
+                ? "border-bio/35 bg-bio/10 text-bio"
+                : "border-amber/35 bg-amber/10 text-amber"
+          ].join(" ")}
+        >
+          {notice.text}
+        </div>
+      ) : null}
     </article>
   );
 }

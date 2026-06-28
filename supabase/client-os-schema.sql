@@ -45,6 +45,10 @@ alter table public.client_source_connections enable row level security;
 create index if not exists client_source_connections_client_id_idx on public.client_source_connections (client_id);
 create index if not exists client_source_connections_sync_idx on public.client_source_connections (client_id, sync_status);
 
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.client_os_settings to service_role;
+grant select, insert, update, delete on public.client_source_connections to service_role;
+
 insert into public.client_os_settings (client_id, assistant_name, daily_sync_enabled)
 values ('tong', 'Tony G', true)
 on conflict (client_id) do nothing;
