@@ -299,7 +299,13 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }
 
   return (
-    <main data-theme={themeMode} className="brain-shell grid h-dvh w-dvw grid-rows-[52px_1fr_104px] overflow-hidden bg-void text-mist">
+    <main
+      data-theme={themeMode}
+      className={[
+        "brain-shell grid h-dvh w-dvw overflow-hidden bg-void text-mist",
+        clientMode ? "grid-rows-[52px_1fr]" : "grid-rows-[52px_1fr_104px]"
+      ].join(" ")}
+    >
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <button
@@ -473,7 +479,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         </aside>
       </section>
 
-      <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost={!clientMode} showModel={!clientMode} />
+      {clientMode ? null : <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost showModel />}
       {skillPanelOpen ? (
         <SkillManager
           skills={state?.skills ?? []}

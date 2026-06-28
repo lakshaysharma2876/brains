@@ -54,7 +54,31 @@ The schema stores:
 
 ## Redirect URLs
 
-Add these redirect URLs in each provider's app console:
+### Authorized JavaScript Origins
+
+For Google Cloud, Microsoft Entra, Slack, and any provider that asks for web origins, add these production origins:
+
+```text
+https://brains-liard.vercel.app
+https://brain-hq-psi.vercel.app
+```
+
+For temporary testing on the current Vercel preview shown in the browser, add this only while testing that preview:
+
+```text
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app
+```
+
+Every future client deployment needs its own origin:
+
+```text
+https://CLIENT-SLUG.vercel.app
+https://client-custom-domain.com
+```
+
+### Tong Client OS Redirect URLs
+
+Add these redirect URLs for the current Tong Guan client OS:
 
 ```text
 https://brains-liard.vercel.app/api/client/connectors/gmail/callback
@@ -66,7 +90,45 @@ https://brains-liard.vercel.app/api/client/connectors/slack/callback
 https://brains-liard.vercel.app/api/client/connectors/monday/callback
 ```
 
-For preview deployments, add the matching Vercel preview callback URLs too.
+For the current Vercel preview, add these only if you are testing OAuth on that exact preview URL:
+
+```text
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/gmail/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/google-drive/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/outlook/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/onedrive/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/teams/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/slack/callback
+https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/monday/callback
+```
+
+Every future client gets the same callback shape on that client's own Vercel deployment or custom domain:
+
+```text
+https://CLIENT-DOMAIN/api/client/connectors/gmail/callback
+https://CLIENT-DOMAIN/api/client/connectors/google-drive/callback
+https://CLIENT-DOMAIN/api/client/connectors/outlook/callback
+https://CLIENT-DOMAIN/api/client/connectors/onedrive/callback
+https://CLIENT-DOMAIN/api/client/connectors/teams/callback
+https://CLIENT-DOMAIN/api/client/connectors/slack/callback
+https://CLIENT-DOMAIN/api/client/connectors/monday/callback
+```
+
+### BrainHQ Admin Redirects
+
+BrainHQ lives at `https://brain-hq-psi.vercel.app/` and is the separate owner/admin product for client management, billing, provisioning, and Vercel deployment orchestration. Do not expose BrainHQ routes inside a client OS domain.
+
+Only add BrainHQ redirects after the BrainHQ app implements matching callback routes. The recommended admin callback shape is:
+
+```text
+https://brain-hq-psi.vercel.app/api/admin/oauth/google/callback
+https://brain-hq-psi.vercel.app/api/admin/oauth/microsoft/callback
+https://brain-hq-psi.vercel.app/api/admin/oauth/slack/callback
+https://brain-hq-psi.vercel.app/api/admin/oauth/monday/callback
+https://brain-hq-psi.vercel.app/api/admin/oauth/vercel/callback
+```
+
+BrainHQ should use the Vercel API to create each client's private deployment, set that deployment's env vars, assign a project URL/custom domain, and then store the resulting client URL in the admin database.
 
 ## Google: Gmail and Drive
 
