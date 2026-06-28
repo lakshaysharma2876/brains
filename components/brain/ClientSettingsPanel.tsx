@@ -27,11 +27,25 @@ type ConnectorStatus = {
   configured: boolean;
   oauth: boolean;
   connected: boolean;
+  connectedCount: number;
   accountLabel?: string;
   syncStatus?: "idle" | "queued" | "syncing" | "error";
   lastSyncAt?: string | null;
   selectionMode?: "all" | "selected";
   selectedResourceCount?: number;
+  accounts: ConnectorAccountStatus[];
+};
+
+type ConnectorAccountStatus = {
+  id: string;
+  provider: string;
+  accountLabel: string;
+  status: "connected" | "pending" | "error";
+  syncStatus: "idle" | "queued" | "syncing" | "error";
+  connectedAt: string;
+  lastSyncAt?: string | null;
+  selectionMode: "all" | "selected";
+  selectedResourceCount: number;
 };
 
 type SettingsResponse = {
@@ -87,6 +101,7 @@ export function ClientSettingsPanel({
   const [sourceNotices, setSourceNotices] = useState<Record<string, { tone: "success" | "error" | "info"; text: string }>>({});
   const [resourcePicker, setResourcePicker] = useState<{
     connector: ConnectorStatus;
+    account?: ConnectorAccountStatus;
     resources: ConnectorResource[];
     mode: "all" | "selected";
     selectedIds: string[];
@@ -95,7 +110,7 @@ export function ClientSettingsPanel({
     error?: string;
   } | null>(null);
 
-  const connectedCount = useMemo(() => connectors.filter((connector) => connector.connected).length, [connectors]);
+  const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
 
   useEffect(() => {
     let alive = true;
@@ -158,14 +173,22 @@ export function ClientSettingsPanel({
     }
   }
 
-  async function syncSource(connectorId?: string) {
-    setSyncingId(connectorId ?? "all");
+  async function syncSource(connectorId?: string, accountId?: string) {
+    const activeSyncKey = syncKey(connectorId, accountId);
+    const activeNoticeKey = connectorId ? noticeKey(connectorId, accountId) : null;
+    setSyncingId(activeSyncKey);
     setMessage("");
-    if (connectorId) {
-      setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "info", text: "Sync started. Tony G is reading this source now." } }));
+    if (activeNoticeKey) {
+      setSourceNotices((current) => ({ ...current, [activeNoticeKey]: { tone: "info", text: "Sync started. Tony G is reading this source now." } }));
     }
     try {
-      const response = await fetch(connectorId ? `/api/client/connectors/${connectorId}/sync` : "/api/client/source-sync", {
+      const syncUrl =
+        connectorId && accountId
+          ? `/api/client/connectors/${connectorId}/sync?connectionId=${encodeURIComponent(accountId)}`
+          : connectorId
+            ? `/api/client/connectors/${connectorId}/sync`
+            : "/api/client/source-sync";
+      const response = await fetch(syncUrl, {
         method: "POST"
       });
       const syncJson = (await response.json().catch(() => null)) as SourceSyncResponse | { error?: string } | null;
@@ -181,43 +204,46 @@ export function ClientSettingsPanel({
       if (syncResult?.errors?.length) {
         const errorText = syncResult.errors.map((error) => `${error.provider}: ${error.message}`).join(" ");
         setMessage(errorText);
-        for (const syncError of syncResult.errors) {
-          setSourceNotices((current) => ({ ...current, [syncError.provider]: { tone: "error", text: syncError.message } }));
+        const targetNoticeKey = activeNoticeKey ?? syncResult.errors[0]?.provider;
+        if (targetNoticeKey) {
+          setSourceNotices((current) => ({ ...current, [targetNoticeKey]: { tone: "error", text: errorText } }));
         }
       } else {
         const count = syncResult?.ingestedMemories ?? 0;
         const successText = connectorId ? `Sync complete. ${count} new memories sent for indexing.` : `Sync complete. ${count} new memories sent for indexing.`;
         setMessage(successText);
-        if (connectorId) {
-          setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "success", text: successText } }));
+        if (activeNoticeKey) {
+          setSourceNotices((current) => ({ ...current, [activeNoticeKey]: { tone: "success", text: successText } }));
         }
       }
     } catch (error) {
       const errorText = error instanceof Error ? error.message : "Source sync failed.";
       setMessage(errorText);
-      if (connectorId) {
-        setSourceNotices((current) => ({ ...current, [connectorId]: { tone: "error", text: errorText } }));
+      if (activeNoticeKey) {
+        setSourceNotices((current) => ({ ...current, [activeNoticeKey]: { tone: "error", text: errorText } }));
       }
     } finally {
       setSyncingId(null);
     }
   }
 
-  async function openResourcePicker(connector: ConnectorStatus) {
-    if (!connector.connected) {
+  async function openResourcePicker(connector: ConnectorStatus, account?: ConnectorAccountStatus) {
+    const selectedAccount = account ?? connector.accounts?.[0];
+    if (!selectedAccount) {
       return;
     }
     setMessage("");
     setResourcePicker({
       connector,
+      account: selectedAccount,
       resources: [],
-      mode: connector.selectionMode ?? "all",
+      mode: selectedAccount.selectionMode ?? "all",
       selectedIds: [],
       loading: true,
       saving: false
     });
     try {
-      const response = await fetch(`/api/client/connectors/${connector.id}/resources`, { cache: "no-store" });
+      const response = await fetch(`/api/client/connectors/${connector.id}/resources?connectionId=${encodeURIComponent(selectedAccount.id)}`, { cache: "no-store" });
       const json = (await response.json().catch(() => null)) as Partial<ResourcesResponse> & { error?: string } | null;
       const resources = json?.resources;
       const selection = json?.selection;
@@ -226,6 +252,7 @@ export function ClientSettingsPanel({
       }
       setResourcePicker({
         connector,
+        account: selectedAccount,
         resources,
         mode: selection.mode,
         selectedIds: selection.resourceIds,
@@ -234,7 +261,7 @@ export function ClientSettingsPanel({
       });
       setSourceNotices((current) => ({
         ...current,
-        [connector.id]: {
+        [noticeKey(connector.id, selectedAccount.id)]: {
           tone: "success",
           text: `${resources.filter((resource) => resource.type !== "all").length.toLocaleString()} selectable sources loaded.`
         }
@@ -242,7 +269,7 @@ export function ClientSettingsPanel({
     } catch (error) {
       const errorText = error instanceof Error ? error.message : "Could not load source resources.";
       setResourcePicker((current) => (current ? { ...current, loading: false, error: errorText } : current));
-      setSourceNotices((current) => ({ ...current, [connector.id]: { tone: "error", text: errorText } }));
+      setSourceNotices((current) => ({ ...current, [noticeKey(connector.id, selectedAccount.id)]: { tone: "error", text: errorText } }));
       setMessage(errorText);
     }
   }
@@ -255,15 +282,20 @@ export function ClientSettingsPanel({
     setMessage("");
     try {
       const selectedResources = resourcePicker.resources.filter((resource) => resourcePicker.selectedIds.includes(resource.id));
-      const response = await fetch(`/api/client/connectors/${resourcePicker.connector.id}/selection`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          mode: resourcePicker.mode,
-          resourceIds: resourcePicker.mode === "selected" ? resourcePicker.selectedIds : [],
-          resourceSnapshot: resourcePicker.mode === "selected" ? selectedResources : []
-        })
-      });
+      const response = await fetch(
+        `/api/client/connectors/${resourcePicker.connector.id}/selection${
+          resourcePicker.account ? `?connectionId=${encodeURIComponent(resourcePicker.account.id)}` : ""
+        }`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            mode: resourcePicker.mode,
+            resourceIds: resourcePicker.mode === "selected" ? resourcePicker.selectedIds : [],
+            resourceSnapshot: resourcePicker.mode === "selected" ? selectedResources : []
+          })
+        }
+      );
       const json = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) {
         throw new Error(json?.error ?? "Could not save source selection.");
@@ -277,12 +309,12 @@ export function ClientSettingsPanel({
       setMessage("Source selection saved.");
       setSourceNotices((current) => ({
         ...current,
-        [resourcePicker.connector.id]: { tone: "success", text: "Source selection saved. Sync this source when ready." }
+        [noticeKey(resourcePicker.connector.id, resourcePicker.account?.id)]: { tone: "success", text: "Source selection saved. Sync this source when ready." }
       }));
     } catch (error) {
       const errorText = error instanceof Error ? error.message : "Could not save source selection.";
       setResourcePicker((current) => (current ? { ...current, saving: false, error: errorText } : current));
-      setSourceNotices((current) => ({ ...current, [resourcePicker.connector.id]: { tone: "error", text: errorText } }));
+      setSourceNotices((current) => ({ ...current, [noticeKey(resourcePicker.connector.id, resourcePicker.account?.id)]: { tone: "error", text: errorText } }));
       setMessage(errorText);
     }
   }
@@ -376,10 +408,10 @@ export function ClientSettingsPanel({
                 <SourceConnectorCard
                   key={connector.id}
                   connector={connector}
-                  notice={sourceNotices[connector.id]}
-                  syncing={syncingId === connector.id}
-                  onChooseSources={() => void openResourcePicker(connector)}
-                  onSync={() => void syncSource(connector.id)}
+                  notices={sourceNotices}
+                  syncingId={syncingId}
+                  onChooseSources={(account) => void openResourcePicker(connector, account)}
+                  onSync={(account) => void syncSource(connector.id, account?.id)}
                 />
               ))}
             </div>
@@ -389,8 +421,11 @@ export function ClientSettingsPanel({
             <section className="mt-5 rounded-md border border-amber/25 bg-amber/[0.045] p-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <div className="text-sm font-semibold text-mist">{resourcePicker.connector.label} sources</div>
-                  <div className="mt-1 text-xs text-muted">Choose what this connector is allowed to import into memory.</div>
+                  <div className="text-sm font-semibold text-mist">
+                    {resourcePicker.connector.label}
+                    {resourcePicker.account ? `: ${resourcePicker.account.accountLabel}` : ""} sources
+                  </div>
+                  <div className="mt-1 text-xs text-muted">Choose what this account is allowed to import into memory.</div>
                 </div>
                 <button className="text-xs text-muted hover:text-mist" onClick={() => setResourcePicker(null)} type="button">
                   Close
@@ -499,18 +534,21 @@ export function ClientSettingsPanel({
 
 function SourceConnectorCard({
   connector,
-  notice,
-  syncing,
+  notices,
+  syncingId,
   onChooseSources,
   onSync
 }: {
   connector: ConnectorStatus;
-  notice?: { tone: "success" | "error" | "info"; text: string };
-  syncing: boolean;
-  onChooseSources: () => void;
-  onSync: () => void;
+  notices: Record<string, { tone: "success" | "error" | "info"; text: string }>;
+  syncingId: string | null;
+  onChooseSources: (account: ConnectorAccountStatus) => void;
+  onSync: (account?: ConnectorAccountStatus) => void;
 }) {
   const icon = connectorIcon(connector.category, connector.id);
+  const accounts = connector.accounts ?? [];
+  const providerNotice = notices[connector.id];
+  const providerSyncing = syncingId === syncKey(connector.id);
   return (
     <article className="rounded-md border border-line bg-black/22 p-3">
       <div className="flex items-start gap-3">
@@ -527,73 +565,123 @@ function SourceConnectorCard({
             )}
           </div>
           <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted">{connector.description}</p>
-          {connector.accountLabel ? <div className="mt-2 truncate text-xs text-mist">{connector.accountLabel}</div> : null}
-          {connector.connected ? (
+          {accounts.length ? <div className="mt-2 truncate text-xs text-mist">{accounts.length === 1 ? accounts[0].accountLabel : `${accounts.length} accounts connected`}</div> : null}
+          {connector.connected && accounts.length === 1 ? (
             <div className="mt-2 text-[11px] text-muted">
-              {connector.selectionMode === "selected" ? `${connector.selectedResourceCount ?? 0} selected sources` : "All sources selected"}
+              {accounts[0].selectionMode === "selected" ? `${accounts[0].selectedResourceCount ?? 0} selected sources` : "All sources selected"}
             </div>
           ) : null}
           {connector.lastSyncAt ? <div className="mt-1 text-[11px] text-muted">Last sync {new Date(connector.lastSyncAt).toLocaleString()}</div> : null}
         </div>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
+      {accounts.length ? (
+        <div className="mt-3 space-y-2">
+          {accounts.map((account) => {
+            const accountNotice = notices[noticeKey(connector.id, account.id)];
+            const accountSyncing = syncingId === syncKey(connector.id, account.id);
+            return (
+              <div key={account.id} className="rounded-md border border-line bg-white/[0.025] p-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-mist">{account.accountLabel}</div>
+                    <div className="mt-1 text-[11px] text-muted">
+                      {account.selectionMode === "selected" ? `${account.selectedResourceCount} selected sources` : "All sources selected"}
+                      {account.lastSyncAt ? ` · Last sync ${new Date(account.lastSyncAt).toLocaleString()}` : ""}
+                    </div>
+                  </div>
+                  <span className="rounded border border-line px-2 py-1 text-[10px] uppercase tracking-[0.08em] text-muted">{account.syncStatus}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {connector.id !== "files" ? (
+                    <button
+                      className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist"
+                      onClick={() => onChooseSources(account)}
+                      type="button"
+                    >
+                      <ListChecks className="h-3.5 w-3.5" />
+                      Sources
+                    </button>
+                  ) : null}
+                  <button
+                    className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist disabled:opacity-50"
+                    disabled={accountSyncing}
+                    onClick={() => onSync(account)}
+                    type="button"
+                  >
+                    {accountSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    Sync
+                  </button>
+                </div>
+                {accountNotice ? <ConnectorNotice notice={accountNotice} /> : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="rounded border border-line px-2 py-1 text-[10px] uppercase tracking-[0.08em] text-muted">
           {connector.connected ? connector.syncStatus ?? "connected" : connector.configured ? "ready" : "setup needed"}
         </span>
-        {connector.connected ? (
-          <div className="flex items-center gap-2">
-            {connector.id !== "files" ? (
-              <button
-                className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist"
-                onClick={onChooseSources}
-                type="button"
-              >
-                <ListChecks className="h-3.5 w-3.5" />
-                Sources
-              </button>
-            ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {connector.connected && accounts.length > 1 ? (
             <button
               className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist disabled:opacity-50"
-              disabled={syncing}
-              onClick={onSync}
+              disabled={providerSyncing}
+              onClick={() => onSync()}
               type="button"
             >
-              {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              Sync
+              {providerSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Sync all
             </button>
-          </div>
-        ) : connector.configured ? (
-          <a
-            className="flex h-8 items-center gap-2 rounded-md border border-amber/35 bg-amber/10 px-2.5 text-xs text-amber hover:bg-amber/15"
-            href={`/api/client/connectors/${connector.id}/start`}
-          >
-            Connect
-          </a>
-        ) : (
-          <a
-            className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist"
-            href="mailto:krishna@themisty.com?subject=Enable%20Tony%20G%20source%20connector"
-          >
-            Request
-          </a>
-        )}
-      </div>
-      {notice ? (
-        <div
-          className={[
-            "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-5",
-            notice.tone === "error"
-              ? "border-red-500/35 bg-red-500/10 text-red-100"
-              : notice.tone === "success"
-                ? "border-bio/35 bg-bio/10 text-bio"
-                : "border-amber/35 bg-amber/10 text-amber"
-          ].join(" ")}
-        >
-          {notice.text}
+          ) : null}
+          {connector.configured ? (
+            <a
+              className="flex h-8 items-center gap-2 rounded-md border border-amber/35 bg-amber/10 px-2.5 text-xs text-amber hover:bg-amber/15"
+              href={`/api/client/connectors/${connector.id}/start`}
+            >
+              {connector.connected ? "Add account" : "Connect"}
+            </a>
+          ) : (
+            <a
+              className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist"
+              href="mailto:krishna@themisty.com?subject=Enable%20Tony%20G%20source%20connector"
+            >
+              Request
+            </a>
+          )}
         </div>
-      ) : null}
+      </div>
+      {providerNotice ? <ConnectorNotice notice={providerNotice} /> : null}
     </article>
   );
+}
+
+function ConnectorNotice({ notice }: { notice: { tone: "success" | "error" | "info"; text: string } }) {
+  return (
+    <div
+      className={[
+        "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-5",
+        notice.tone === "error"
+          ? "border-red-500/35 bg-red-500/10 text-red-100"
+          : notice.tone === "success"
+            ? "border-bio/35 bg-bio/10 text-bio"
+            : "border-amber/35 bg-amber/10 text-amber"
+      ].join(" ")}
+    >
+      {notice.text}
+    </div>
+  );
+}
+
+function noticeKey(connectorId: string, accountId?: string) {
+  return accountId ? `${connectorId}:${accountId}` : connectorId;
+}
+
+function syncKey(connectorId?: string, accountId?: string) {
+  if (!connectorId) {
+    return "all";
+  }
+  return accountId ? `${connectorId}:${accountId}` : connectorId;
 }
 
 function connectorIcon(category: ConnectorStatus["category"], id: string) {

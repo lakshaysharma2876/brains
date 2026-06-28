@@ -26,9 +26,14 @@ create table if not exists public.client_source_connections (
   resource_snapshot jsonb not null default '[]'::jsonb,
   raw_metadata jsonb not null default '{}'::jsonb,
   access_token_encrypted text,
-  refresh_token_encrypted text,
-  unique (client_id, provider)
+  refresh_token_encrypted text
 );
+
+alter table public.client_source_connections
+  drop constraint if exists client_source_connections_client_id_provider_key;
+
+create unique index if not exists client_source_connections_account_unique_idx
+  on public.client_source_connections (client_id, provider, provider_account_id);
 
 alter table public.client_source_connections
   add column if not exists resource_selection_mode text not null default 'all'
@@ -43,6 +48,7 @@ alter table public.client_source_connections
 alter table public.client_source_connections enable row level security;
 
 create index if not exists client_source_connections_client_id_idx on public.client_source_connections (client_id);
+create index if not exists client_source_connections_provider_idx on public.client_source_connections (client_id, provider);
 create index if not exists client_source_connections_sync_idx on public.client_source_connections (client_id, sync_status);
 
 grant usage on schema public to service_role;

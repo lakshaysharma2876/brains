@@ -13,7 +13,8 @@ export async function POST(request: Request, context: { params: Promise<{ connec
   if (!isClientConnectorId(connector)) {
     return NextResponse.json({ error: "Unknown source connector." }, { status: 404 });
   }
-  const result = await syncClientSources(connector);
+  const connectionId = new URL(request.url).searchParams.get("connectionId") ?? undefined;
+  const result = await syncClientSources(connector, connectionId);
   if (result.syncedConnections === 0 && result.errors.length === 0) {
     return NextResponse.json({ error: "Connect this source before syncing it." }, { status: 409 });
   }

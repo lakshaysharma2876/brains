@@ -15,8 +15,11 @@ export async function GET(request: Request, context: { params: Promise<{ connect
   }
 
   try {
-    const [resources, connections] = await Promise.all([listConnectorResources(connector), listClientConnections()]);
-    const connection = connections.find((candidate) => candidate.provider === connector);
+    const connectionId = new URL(request.url).searchParams.get("connectionId") ?? undefined;
+    const [resources, connections] = await Promise.all([listConnectorResources(connector, connectionId), listClientConnections()]);
+    const connection =
+      connections.find((candidate) => (candidate.id ?? `${candidate.provider}:${candidate.providerAccountId}`) === connectionId) ??
+      connections.find((candidate) => candidate.provider === connector);
     return NextResponse.json({
       resources,
       selection: {
