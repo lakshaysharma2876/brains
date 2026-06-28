@@ -22,6 +22,7 @@ CLIENT_SETTINGS_SUPABASE_URL=
 CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY=
 CLIENT_SOURCE_SECRET=
 CLIENT_CONNECTOR_STATE_SECRET=
+CLIENT_ADMIN_API_TOKEN=
 CRON_SECRET=
 
 TONG_CLIENT_PASSWORD="I dont even know"
@@ -43,9 +44,13 @@ MONDAY_OAUTH_CLIENT_SECRET=
 
 Use a long random value for `CLIENT_SOURCE_SECRET`, `CLIENT_CONNECTOR_STATE_SECRET`, `TONG_AUTH_SECRET`, and `CRON_SECRET`. Never expose the Supabase service role key to browser code.
 
+Use the same long random value for Tong's `CLIENT_ADMIN_API_TOKEN` and BrainHQ's `CLIENT_OS_ADMIN_TOKEN` if BrainHQ should show live connected-source status for Tong. BrainHQ calls `https://brains-liard.vercel.app/api/client/admin/sources` with that bearer token and receives sanitized connection status only; OAuth access and refresh tokens are never returned.
+
 ## Supabase Setup
 
 Run [supabase/client-os-schema.sql](/Users/krishna/Documents/Brains 2/supabase/client-os-schema.sql) in the Supabase SQL editor for the client OS database.
+
+For new Supabase projects, also confirm that the `public` schema is enabled for the Data API because this app reads and writes the tables through Supabase REST from server routes. Keep browser access locked down; only the server-side service-role key should be configured in Vercel.
 
 The schema stores:
 
