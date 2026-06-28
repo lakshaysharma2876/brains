@@ -52,3 +52,52 @@ grant select, insert, update, delete on public.client_source_connections to serv
 insert into public.client_os_settings (client_id, assistant_name, daily_sync_enabled)
 values ('tong', 'Tony G', true)
 on conflict (client_id) do nothing;
+
+create table if not exists public.client_chat_sessions (
+  id text primary key,
+  client_id text not null,
+  title text,
+  summary text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  metadata jsonb not null default '{}'::jsonb
+);
+
+alter table public.client_chat_sessions enable row level security;
+
+create table if not exists public.client_chat_messages (
+  id uuid primary key default gen_random_uuid(),
+  session_id text not null references public.client_chat_sessions(id) on delete cascade,
+  client_id text not null,
+  role text not null check (role in ('user', 'assistant')),
+  content text not null,
+  citations jsonb not null default '[]'::jsonb,
+  cost jsonb,
+  created_at timestamptz not null default now(),
+  metadata jsonb not null default '{}'::jsonb
+);
+
+alter table public.client_chat_messages enable row level security;
+
+create table if not exists public.client_assistant_memories (
+  id uuid primary key default gen_random_uuid(),
+  client_id text not null,
+  session_id text references public.client_chat_sessions(id) on delete set null,
+  memory_type text not null default 'conversation' check (memory_type in ('conversation', 'preference', 'instruction', 'fact')),
+  content text not null,
+  importance integer not null default 3 check (importance between 1 and 5),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  metadata jsonb not null default '{}'::jsonb
+);
+
+alter table public.client_assistant_memories enable row level security;
+
+create index if not exists client_chat_sessions_client_last_idx on public.client_chat_sessions (client_id, last_message_at desc);
+create index if not exists client_chat_messages_session_created_idx on public.client_chat_messages (session_id, created_at asc);
+create index if not exists client_assistant_memories_client_importance_idx on public.client_assistant_memories (client_id, importance desc, updated_at desc);
+
+grant select, insert, update, delete on public.client_chat_sessions to service_role;
+grant select, insert, update, delete on public.client_chat_messages to service_role;
+grant select, insert, update, delete on public.client_assistant_memories to service_role;

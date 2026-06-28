@@ -9,6 +9,7 @@ import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
+import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
   BrainIndex,
   GraphEdge,
@@ -175,14 +176,15 @@ If the corpus has not been indexed or no strong source match exists, say that in
     };
   }
 
-  async query(question: string, model: ChatModel = "gpt-5.5") {
+  async query(question: string, model: ChatModel = "gpt-5.5", chatMemory?: ChatMemoryContext) {
     if (this.vectorStoreId) {
       const vectorAnswer = await generateVectorStoreAnswer({
         question,
         vectorStoreId: this.vectorStoreId,
         styleProfile: this.styleProfile,
         skills: this.skills,
-        model
+        model,
+        chatMemory
       });
       if (vectorAnswer) {
         const graph =
@@ -234,7 +236,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
       citations: response.citations,
       styleProfile: this.styleProfile,
       skills: this.skills,
-      model
+      model,
+      chatMemory
     });
     if (generated) {
       response.answer = generated.answer;
