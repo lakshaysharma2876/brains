@@ -2,7 +2,25 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, Check, Database, Download, Eye, EyeOff, Moon, Network, PanelLeftClose, PanelLeftOpen, Settings, Share2, Sparkles, Sun } from "lucide-react";
+import {
+  BrainCircuit,
+  Check,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  MessageSquareText,
+  Moon,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Share2,
+  Sparkles,
+  Sun,
+  X
+} from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
 import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
@@ -62,6 +80,15 @@ const initialMessages: ChatMessage[] = [
   }
 ];
 
+type ChatSessionSummary = {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+};
+
 export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [state, setState] = useState<BrainState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -83,6 +110,10 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [visualNodesVisible, setVisualNodesVisible] = useState(true);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
+  const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
+  const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
+  const [chatHistoryError, setChatHistoryError] = useState("");
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
 
@@ -230,6 +261,9 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       if (json.sessionId) {
         setChatSessionId(json.sessionId);
       }
+      if (clientMode) {
+        void loadChatSessions();
+      }
       setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
       setState((current) => (current ? { ...current, graph: json.graph } : current));
       setMessages((current) => [
@@ -279,6 +313,53 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setNodeDetail(null);
     setActiveNodeIds([]);
     await refreshState();
+    if (clientMode) {
+      void loadChatSessions();
+    }
+  }
+
+  async function openChatHistory() {
+    setChatHistoryOpen(true);
+    await loadChatSessions();
+  }
+
+  async function loadChatSessions() {
+    setChatHistoryLoading(true);
+    setChatHistoryError("");
+    try {
+      const response = await fetch("/api/client/chats", { cache: "no-store" });
+      const json = (await response.json().catch(() => null)) as { sessions?: ChatSessionSummary[]; error?: string } | null;
+      if (!response.ok || !json?.sessions) {
+        throw new Error(json?.error ?? "Could not load chat history.");
+      }
+      setChatSessions(json.sessions);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : "Could not load chat history.");
+    } finally {
+      setChatHistoryLoading(false);
+    }
+  }
+
+  async function loadChatSession(sessionId: string) {
+    setChatHistoryLoading(true);
+    setChatHistoryError("");
+    try {
+      const response = await fetch(`/api/client/chats/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+      const json = (await response.json().catch(() => null)) as { messages?: Array<ChatMessage & { createdAt?: string }>; error?: string } | null;
+      if (!response.ok || !json?.messages) {
+        throw new Error(json?.error ?? "Could not load this chat.");
+      }
+      setChatSessionId(sessionId);
+      setMessages(json.messages.length ? json.messages.map((message) => ({ ...message, id: message.id || crypto.randomUUID() })) : [welcomeMessage]);
+      setSelectedNodeId(null);
+      setNodeDetail(null);
+      setActiveNodeIds([]);
+      setChatHistoryOpen(false);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
+    } finally {
+      setChatHistoryLoading(false);
+    }
   }
 
   async function handleImport(file: File) {
@@ -496,6 +577,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             messages={messages}
             onExpandedChange={setChatExpanded}
             pending={queryPending}
+            historyCount={chatSessions.length}
+            onOpenHistory={() => void openChatHistory()}
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}
           />
@@ -518,7 +601,93 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
+      {chatHistoryOpen && clientMode ? (
+        <ChatHistoryPanel
+          activeSessionId={chatSessionId}
+          error={chatHistoryError}
+          loading={chatHistoryLoading}
+          sessions={chatSessions}
+          onClose={() => setChatHistoryOpen(false)}
+          onLoad={(sessionId) => void loadChatSession(sessionId)}
+          onRefresh={() => void loadChatSessions()}
+        />
+      ) : null}
     </main>
+  );
+}
+
+function ChatHistoryPanel({
+  activeSessionId,
+  error,
+  loading,
+  sessions,
+  onClose,
+  onLoad,
+  onRefresh
+}: {
+  activeSessionId: string | null;
+  error: string;
+  loading: boolean;
+  sessions: ChatSessionSummary[];
+  onClose: () => void;
+  onLoad: (sessionId: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="client-settings-backdrop" role="presentation">
+      <section aria-label="Chat history" className="client-history-panel">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-mist">
+              <MessageSquareText className="h-4 w-4 text-amber" />
+              Chat history
+            </div>
+            <div className="mt-1 text-xs text-muted">Return to previous Tony G conversations.</div>
+          </div>
+          <button
+            aria-label="Close chat history"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+            onClick={onClose}
+            type="button"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <span className="text-xs text-muted">{sessions.length.toLocaleString()} saved chats</span>
+            <button className="h-8 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist" disabled={loading} onClick={onRefresh} type="button">
+              {loading ? "Loading..." : "Refresh"}
+            </button>
+          </div>
+          {error ? <div className="mb-3 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-xs text-red-100">{error}</div> : null}
+          {loading && sessions.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-md border border-line bg-black/25 p-3 text-xs text-muted">
+              <Loader2 className="h-4 w-4 animate-spin text-amber" />
+              Loading chats...
+            </div>
+          ) : null}
+          <div className="space-y-2">
+            {sessions.map((session) => (
+              <button
+                key={session.id}
+                className={[
+                  "w-full rounded-md border p-3 text-left text-xs",
+                  session.id === activeSessionId ? "border-amber/55 bg-amber/12 text-mist" : "border-line bg-black/20 text-muted hover:border-white/20 hover:text-mist"
+                ].join(" ")}
+                onClick={() => onLoad(session.id)}
+                type="button"
+              >
+                <span className="block truncate text-sm font-semibold">{session.title || "New conversation"}</span>
+                {session.summary ? <span className="mt-1 line-clamp-2 block leading-5">{session.summary}</span> : null}
+                <span className="mt-2 block text-[11px] text-muted">{new Date(session.lastMessageAt).toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+          {!loading && sessions.length === 0 ? <div className="rounded-md border border-line bg-black/20 p-4 text-sm text-muted">No saved chats yet.</div> : null}
+        </div>
+      </section>
+    </div>
   );
 }
 

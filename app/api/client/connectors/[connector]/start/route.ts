@@ -25,7 +25,7 @@ export async function GET(request: Request, context: { params: Promise<{ connect
     return NextResponse.json({ error: "Unknown source connector." }, { status: 404 });
   }
   if (connector.id === "files") {
-    return NextResponse.redirect(new URL("mailto:krishna@themisty.com?subject=Tony%20G%20training%20data%20request"));
+    return NextResponse.redirect(new URL("/client/tong?settings=files", request.url));
   }
   if (!isConnectorConfigured(connector)) {
     return NextResponse.json({ error: `${connector.label} OAuth is not configured on this deployment.` }, { status: 409 });

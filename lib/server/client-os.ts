@@ -231,7 +231,7 @@ const CONNECTORS: SourceConnectorDefinition[] = [
   {
     id: "files",
     label: "Files",
-    description: "Manual data drops handled by Misty for deeper training updates.",
+    description: "Upload archives, documents, notes, and images directly into the training queue.",
     category: "files",
     scopes: []
   }

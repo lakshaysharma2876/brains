@@ -1,10 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
+  Clock,
+  CreditCard,
   FileText,
   FolderOpen,
   HardDrive,
@@ -15,6 +17,7 @@ import {
   RefreshCw,
   Save,
   Settings,
+  UploadCloud,
   Users,
   X
 } from "lucide-react";
@@ -82,6 +85,52 @@ type SourceSyncResponse = {
   errors?: Array<{ provider: string; message: string }>;
 };
 
+type ClientStoragePlan = {
+  planId: string;
+  name: string;
+  quotaBytes: number;
+  monthlyPriceCents: number;
+  currency: "usd";
+  current: boolean;
+};
+
+type ClientBillingStatus = {
+  clientId: string;
+  clientName: string;
+  assistantName: string;
+  planId: string;
+  planName: string;
+  monthlyPriceCents: number;
+  currency: "usd";
+  storageQuotaBytes: number;
+  usedBytes: number;
+  availableBytes: number;
+  usagePercent: number;
+  setupPaid: boolean;
+  renewalLabel: string;
+  upgradePlans: ClientStoragePlan[];
+};
+
+type ClientTrainingJob = {
+  jobId: string;
+  status: string;
+  clientName: string;
+  packageName: string;
+  totalBytes: number;
+  fileCount: number;
+  createdAt: string;
+  estimatedCompletionAt: string;
+  remainingSeconds: number;
+};
+
+type BillingResponse = {
+  billing: ClientBillingStatus;
+};
+
+type UploadsResponse = {
+  jobs: ClientTrainingJob[];
+};
+
 export function ClientSettingsPanel({
   assistantName,
   onAssistantNameChange,
@@ -91,13 +140,21 @@ export function ClientSettingsPanel({
   onAssistantNameChange: (name: string) => void;
   onClose: () => void;
 }) {
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const [draftName, setDraftName] = useState(assistantName);
   const [dailySyncEnabled, setDailySyncEnabled] = useState(true);
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
+  const [billing, setBilling] = useState<ClientBillingStatus | null>(null);
+  const [trainingJobs, setTrainingJobs] = useState<ClientTrainingJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [upgradePendingPlan, setUpgradePendingPlan] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [uploadNotes, setUploadNotes] = useState("");
   const [sourceNotices, setSourceNotices] = useState<Record<string, { tone: "success" | "error" | "info"; text: string }>>({});
   const [resourcePicker, setResourcePicker] = useState<{
     connector: ConnectorStatus;
@@ -111,6 +168,7 @@ export function ClientSettingsPanel({
   } | null>(null);
 
   const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
+  const uploadBytes = useMemo(() => uploadFiles.reduce((sum, file) => sum + file.size, 0), [uploadFiles]);
 
   useEffect(() => {
     let alive = true;
@@ -132,6 +190,7 @@ export function ClientSettingsPanel({
         setDraftName(settingsJson.settings.assistantName);
         setDailySyncEnabled(settingsJson.settings.dailySyncEnabled);
         setConnectors(connectorsJson.connectors);
+        void refreshBillingAndJobs();
       } catch (error) {
         if (alive) {
           setMessage(error instanceof Error ? error.message : "Could not load settings.");
@@ -147,6 +206,25 @@ export function ClientSettingsPanel({
       alive = false;
     };
   }, []);
+
+  async function refreshBillingAndJobs() {
+    try {
+      const [billingResponse, uploadsResponse] = await Promise.all([
+        fetch("/api/client/billing", { cache: "no-store" }),
+        fetch("/api/client/uploads", { cache: "no-store" })
+      ]);
+      if (billingResponse.ok) {
+        const json = (await billingResponse.json()) as BillingResponse;
+        setBilling(json.billing);
+      }
+      if (uploadsResponse.ok) {
+        const json = (await uploadsResponse.json()) as UploadsResponse;
+        setTrainingJobs(json.jobs);
+      }
+    } catch {
+      // The settings panel still works when the storage service is temporarily unavailable.
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -331,6 +409,67 @@ export function ClientSettingsPanel({
     });
   }
 
+  function mergeUploadFiles(files: File[]) {
+    setUploadMessage("");
+    setUploadFiles((current) => {
+      const existing = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
+      return [...current, ...files.filter((file) => file.size > 0 && !existing.has(`${file.name}:${file.size}:${file.lastModified}`))];
+    });
+  }
+
+  async function submitUpload() {
+    if (uploadFiles.length === 0) {
+      setUploadMessage("Choose at least one file to send for training.");
+      return;
+    }
+    setUploading(true);
+    setUploadMessage("");
+    try {
+      const formData = new FormData();
+      uploadFiles.forEach((file) => formData.append("files", file, file.name));
+      formData.append("notes", uploadNotes.trim());
+      const response = await fetch("/api/client/uploads", {
+        method: "POST",
+        body: formData
+      });
+      const json = (await response.json().catch(() => null)) as { job?: ClientTrainingJob; storage?: ClientBillingStatus; error?: string } | null;
+      if (!response.ok || !json?.job) {
+        throw new Error(json?.error ?? "Could not queue this training upload.");
+      }
+      const queuedJob = json.job;
+      setUploadFiles([]);
+      setUploadNotes("");
+      setBilling(json.storage ?? null);
+      setTrainingJobs((current) => [queuedJob, ...current.filter((job) => job.jobId !== queuedJob.jobId)]);
+      setUploadMessage(`Training queued. Estimated completion: ${new Date(queuedJob.estimatedCompletionAt).toLocaleString()}.`);
+    } catch (error) {
+      setUploadMessage(error instanceof Error ? error.message : "Could not queue this training upload.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function requestStoragePlan(planId: string) {
+    setUpgradePendingPlan(planId);
+    setUploadMessage("");
+    try {
+      const response = await fetch("/api/client/billing/upgrade", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId })
+      });
+      const json = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok || json?.error) {
+        throw new Error(json?.error ?? "Could not request the storage plan.");
+      }
+      setUploadMessage("Storage request sent to Misty. It will be reviewed in BrainHQ.");
+    } catch (error) {
+      setUploadMessage(error instanceof Error ? error.message : "Could not request the storage plan.");
+    } finally {
+      setUpgradePendingPlan(null);
+    }
+  }
+
   return (
     <div className="client-settings-backdrop" role="presentation">
       <section aria-label="Client settings" className="client-settings-panel">
@@ -395,6 +534,24 @@ export function ClientSettingsPanel({
             {message ? <div className="mt-3 rounded border border-line bg-white/[0.035] px-3 py-2 text-xs text-muted">{message}</div> : null}
           </form>
 
+          <StorageTrainingPanel
+            billing={billing}
+            jobs={trainingJobs}
+            selectedBytes={uploadBytes}
+            uploadFiles={uploadFiles}
+            uploadMessage={uploadMessage}
+            uploadNotes={uploadNotes}
+            uploading={uploading}
+            upgradePendingPlan={upgradePendingPlan}
+            uploadInputRef={uploadInputRef}
+            onClearFiles={() => setUploadFiles([])}
+            onFiles={mergeUploadFiles}
+            onNotesChange={setUploadNotes}
+            onRefresh={() => void refreshBillingAndJobs()}
+            onRequestPlan={(planId) => void requestStoragePlan(planId)}
+            onSubmit={() => void submitUpload()}
+          />
+
           <section className="mt-5">
             <div className="mb-3 flex items-center justify-between gap-4">
               <div>
@@ -411,6 +568,7 @@ export function ClientSettingsPanel({
                   notices={sourceNotices}
                   syncingId={syncingId}
                   onChooseSources={(account) => void openResourcePicker(connector, account)}
+                  onUploadFiles={() => uploadInputRef.current?.click()}
                   onSync={(account) => void syncSource(connector.id, account?.id)}
                 />
               ))}
@@ -537,12 +695,14 @@ function SourceConnectorCard({
   notices,
   syncingId,
   onChooseSources,
+  onUploadFiles,
   onSync
 }: {
   connector: ConnectorStatus;
   notices: Record<string, { tone: "success" | "error" | "info"; text: string }>;
   syncingId: string | null;
   onChooseSources: (account: ConnectorAccountStatus) => void;
+  onUploadFiles: () => void;
   onSync: (account?: ConnectorAccountStatus) => void;
 }) {
   const icon = connectorIcon(connector.category, connector.id);
@@ -634,7 +794,15 @@ function SourceConnectorCard({
               Sync all
             </button>
           ) : null}
-          {connector.configured ? (
+          {connector.id === "files" ? (
+            <button
+              className="flex h-8 items-center gap-2 rounded-md border border-amber/35 bg-amber/10 px-2.5 text-xs text-amber hover:bg-amber/15"
+              onClick={onUploadFiles}
+              type="button"
+            >
+              Upload files
+            </button>
+          ) : connector.configured ? (
             <a
               className="flex h-8 items-center gap-2 rounded-md border border-amber/35 bg-amber/10 px-2.5 text-xs text-amber hover:bg-amber/15"
               href={`/api/client/connectors/${connector.id}/start`}
@@ -653,6 +821,204 @@ function SourceConnectorCard({
       </div>
       {providerNotice ? <ConnectorNotice notice={providerNotice} /> : null}
     </article>
+  );
+}
+
+function StorageTrainingPanel({
+  billing,
+  jobs,
+  selectedBytes,
+  uploadFiles,
+  uploadMessage,
+  uploadNotes,
+  uploading,
+  upgradePendingPlan,
+  uploadInputRef,
+  onClearFiles,
+  onFiles,
+  onNotesChange,
+  onRefresh,
+  onRequestPlan,
+  onSubmit
+}: {
+  billing: ClientBillingStatus | null;
+  jobs: ClientTrainingJob[];
+  selectedBytes: number;
+  uploadFiles: File[];
+  uploadMessage: string;
+  uploadNotes: string;
+  uploading: boolean;
+  upgradePendingPlan: string | null;
+  uploadInputRef: RefObject<HTMLInputElement | null>;
+  onClearFiles: () => void;
+  onFiles: (files: File[]) => void;
+  onNotesChange: (value: string) => void;
+  onRefresh: () => void;
+  onRequestPlan: (planId: string) => void;
+  onSubmit: () => void;
+}) {
+  const remainingAfterUpload = billing ? billing.availableBytes - selectedBytes : 0;
+  return (
+    <section className="mt-5 rounded-md border border-amber/25 bg-amber/[0.045] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold text-mist">
+            <HardDrive className="h-4 w-4 text-amber" />
+            Storage & training
+          </div>
+          <div className="mt-1 text-xs text-muted">Upload new data and send it into Tony G&apos;s training queue.</div>
+        </div>
+        <button className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist" onClick={onRefresh} type="button">
+          <RefreshCw className="h-3.5 w-3.5" />
+          Refresh
+        </button>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-md border border-line bg-black/20 p-3">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.08em] text-muted">
+            <CreditCard className="h-3.5 w-3.5" />
+            Current plan
+          </div>
+          <div className="mt-2 text-sm font-semibold text-mist">{billing?.planName ?? "Loading plan"}</div>
+          <div className="mt-1 text-xs text-muted">{billing ? `${formatCurrency(billing.monthlyPriceCents, billing.currency)} / month` : "Checking BrainHQ"}</div>
+        </div>
+        <div className="rounded-md border border-line bg-black/20 p-3">
+          <div className="text-[11px] uppercase tracking-[0.08em] text-muted">Storage used</div>
+          <div className="mt-2 text-sm font-semibold text-mist">
+            {billing ? `${formatBytes(billing.usedBytes)} / ${formatBytes(billing.storageQuotaBytes)}` : "Loading"}
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+            <div className="h-full rounded-full bg-amber" style={{ width: `${billing?.usagePercent ?? 0}%` }} />
+          </div>
+        </div>
+        <div className="rounded-md border border-line bg-black/20 p-3">
+          <div className="text-[11px] uppercase tracking-[0.08em] text-muted">Available</div>
+          <div className="mt-2 text-sm font-semibold text-mist">{billing ? formatBytes(Math.max(0, billing.availableBytes)) : "Loading"}</div>
+          <div className={["mt-1 text-xs", remainingAfterUpload < 0 ? "text-red-200" : "text-muted"].join(" ")}>
+            {selectedBytes ? `${formatBytes(Math.max(0, remainingAfterUpload))} after selected upload` : "Ready for new files"}
+          </div>
+        </div>
+      </div>
+
+      {billing?.upgradePlans.length ? (
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {billing.upgradePlans.map((plan) => (
+            <div key={plan.planId} className="flex items-center justify-between gap-3 rounded-md border border-line bg-black/18 p-3">
+              <div>
+                <div className="text-xs font-semibold text-mist">{plan.name}</div>
+                <div className="mt-1 text-[11px] text-muted">
+                  {formatBytes(plan.quotaBytes)} · {formatCurrency(plan.monthlyPriceCents, plan.currency)} / month
+                </div>
+              </div>
+              <button
+                className="h-8 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist disabled:opacity-60"
+                disabled={plan.current || upgradePendingPlan !== null}
+                onClick={() => onRequestPlan(plan.planId)}
+                type="button"
+              >
+                {plan.current ? "Current" : upgradePendingPlan === plan.planId ? "Sending..." : "Request"}
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <div
+        className="mt-4 cursor-pointer rounded-md border border-dashed border-amber/35 bg-black/20 p-4 text-center text-xs text-muted hover:border-amber/65 hover:text-mist"
+        onClick={() => uploadInputRef.current?.click()}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          onFiles(Array.from(event.dataTransfer.files));
+        }}
+        role="button"
+        tabIndex={0}
+      >
+        <UploadCloud className="mx-auto mb-2 h-6 w-6 text-amber" />
+        <div className="font-semibold text-mist">Drop files or click to upload</div>
+        <div className="mt-1">Gmail exports, Outlook archives, PDFs, docs, images, CSVs, and notes.</div>
+        <input
+          ref={uploadInputRef}
+          accept=".mbox,.zip,.pst,.ost,.eml,.pdf,.doc,.docx,.txt,.json,.csv,.png,.jpg,.jpeg,.webp"
+          className="hidden"
+          multiple
+          onChange={(event) => onFiles(Array.from(event.target.files ?? []))}
+          type="file"
+        />
+      </div>
+
+      {uploadFiles.length ? (
+        <div className="mt-3 rounded-md border border-line bg-black/20 p-3">
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <div>
+              <span className="font-semibold text-mist">{uploadFiles.length.toLocaleString()} files selected</span>
+              <span className="ml-2 text-muted">{formatBytes(selectedBytes)}</span>
+            </div>
+            <button className="text-muted hover:text-mist" onClick={onClearFiles} type="button">
+              Clear
+            </button>
+          </div>
+          <div className="thin-scrollbar mt-2 max-h-28 space-y-1 overflow-auto pr-1">
+            {uploadFiles.slice(0, 8).map((file) => (
+              <div key={`${file.name}:${file.size}:${file.lastModified}`} className="flex items-center gap-2 rounded border border-line bg-white/[0.025] px-2 py-1.5 text-xs">
+                <FileText className="h-3.5 w-3.5 text-amber" />
+                <span className="min-w-0 flex-1 truncate text-mist">{file.name}</span>
+                <span className="text-muted">{formatBytes(file.size)}</span>
+              </div>
+            ))}
+            {uploadFiles.length > 8 ? <div className="px-2 py-1 text-xs text-muted">+{uploadFiles.length - 8} more files</div> : null}
+          </div>
+        </div>
+      ) : null}
+
+      <label className="mt-3 block">
+        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Training notes</span>
+        <textarea
+          className="mt-2 min-h-20 w-full rounded-md border border-line bg-black/25 px-3 py-2 text-sm text-mist outline-none focus:border-amber/60"
+          onChange={(event) => onNotesChange(event.target.value)}
+          placeholder="What changed, what matters, who should Tony G remember, and any files to exclude..."
+          value={uploadNotes}
+        />
+      </label>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          className="flex h-9 items-center gap-2 rounded-md bg-amber px-3 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-55"
+          disabled={uploading || uploadFiles.length === 0 || (billing ? selectedBytes > billing.availableBytes : false)}
+          onClick={onSubmit}
+          type="button"
+        >
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+          {uploading ? "Uploading..." : "Send for training"}
+        </button>
+        {billing && selectedBytes > billing.availableBytes ? <span className="text-xs text-red-200">Selected files exceed available storage.</span> : null}
+      </div>
+
+      {uploadMessage ? <div className="mt-3 rounded-md border border-line bg-white/[0.035] px-3 py-2 text-xs text-muted">{uploadMessage}</div> : null}
+
+      <div className="mt-4 space-y-2">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          <Clock className="h-3.5 w-3.5" />
+          Recent training
+        </div>
+        {jobs.length ? (
+          jobs.slice(0, 5).map((job) => (
+            <div key={job.jobId} className="rounded-md border border-line bg-black/18 p-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-mist">{job.fileCount.toLocaleString()} files · {formatBytes(job.totalBytes)}</span>
+                <span className="rounded border border-line px-2 py-1 text-[10px] uppercase tracking-[0.08em] text-muted">{job.status}</span>
+              </div>
+              <div className="mt-1 text-muted">
+                Queued {new Date(job.createdAt).toLocaleString()} · {job.remainingSeconds > 0 ? `${formatDuration(job.remainingSeconds)} remaining` : "Ready for pipeline pickup"}
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="rounded-md border border-line bg-black/18 p-3 text-xs text-muted">No client uploads queued yet.</div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -698,4 +1064,37 @@ function connectorIcon(category: ConnectorStatus["category"], id: string) {
     return id === "teams" ? <Users className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />;
   }
   return <FileText className="h-4 w-4" />;
+}
+
+function formatBytes(bytes: number) {
+  if (bytes >= 1024 ** 4) {
+    return `${(bytes / 1024 ** 4).toFixed(2)} TB`;
+  }
+  if (bytes >= 1024 ** 3) {
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  }
+  if (bytes >= 1024 ** 2) {
+    return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
+
+function formatCurrency(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    maximumFractionDigits: 0
+  }).format(cents / 100);
+}
+
+function formatDuration(seconds: number) {
+  if (seconds >= 3600) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.ceil((seconds % 3600) / 60);
+    return `${hours}h ${minutes}m`;
+  }
+  return `${Math.ceil(seconds / 60)}m`;
 }

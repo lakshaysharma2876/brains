@@ -32,6 +32,12 @@ type ChatMessageRow = {
   created_at: string;
 };
 
+type ChatMessageFullRow = ChatMessageRow & {
+  id: string;
+  citations: ChatCitation[] | null;
+  cost: CostEstimate | null;
+};
+
 type AssistantMemoryRow = {
   content: string;
 };
@@ -170,6 +176,91 @@ export async function rememberChatTurn(input: {
   await maybeCaptureRemoteDurableMemory(supabase, input.sessionId, input.question);
 }
 
+export type ChatSessionSummary = {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+};
+
+export type StoredChatSession = {
+  session: ChatSessionSummary;
+  messages: Array<{
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    citations?: ChatCitation[];
+    cost?: CostEstimate;
+    createdAt: string;
+  }>;
+};
+
+export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]> {
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    return Array.from(localSessions.values())
+      .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
+      .slice(0, limit)
+      .map(sessionSummaryFromRow);
+  }
+
+  const rows = await supabaseRequest<ChatSessionRow[]>(
+    `/rest/v1/client_chat_sessions?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&order=last_message_at.desc&limit=${limit}`,
+    { method: "GET" },
+    supabase
+  );
+  return rows.map(sessionSummaryFromRow);
+}
+
+export async function loadStoredChatSession(sessionId: string): Promise<StoredChatSession> {
+  if (!isValidSessionId(sessionId)) {
+    throw new Error("Invalid chat session.");
+  }
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    const session = getLocalSession(sessionId);
+    return {
+      session: sessionSummaryFromRow(session),
+      messages: session.messages.map((message, index) => ({
+        id: `${sessionId}-${index}`,
+        role: message.role,
+        content: message.content,
+        createdAt: message.createdAt ?? session.created_at
+      }))
+    };
+  }
+
+  const [sessions, messages] = await Promise.all([
+    supabaseRequest<ChatSessionRow[]>(
+      `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&limit=1`,
+      { method: "GET" },
+      supabase
+    ),
+    supabaseRequest<ChatMessageFullRow[]>(
+      `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,role,content,citations,cost,created_at&order=created_at.asc&limit=120`,
+      { method: "GET" },
+      supabase
+    )
+  ]);
+  const session = sessions[0];
+  if (!session) {
+    throw new Error("Chat session was not found.");
+  }
+  return {
+    session: sessionSummaryFromRow(session),
+    messages: messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      citations: message.citations ?? undefined,
+      cost: message.cost ?? undefined,
+      createdAt: message.created_at
+    }))
+  };
+}
+
 export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
   if (!Array.isArray(value)) {
     return [];
@@ -193,7 +284,22 @@ export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
 
 function normalizeSessionId(value: string | undefined): string {
   const trimmed = value?.trim();
-  return trimmed && /^[a-zA-Z0-9._:-]{8,120}$/.test(trimmed) ? trimmed : `chat-${randomUUID()}`;
+  return trimmed && isValidSessionId(trimmed) ? trimmed : `chat-${randomUUID()}`;
+}
+
+function isValidSessionId(value: string): boolean {
+  return /^[a-zA-Z0-9._:-]{8,120}$/.test(value);
+}
+
+function sessionSummaryFromRow(row: ChatSessionRow): ChatSessionSummary {
+  return {
+    id: row.id,
+    title: row.title ?? "New conversation",
+    summary: row.summary ?? "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastMessageAt: row.last_message_at
+  };
 }
 
 async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): Promise<ChatSessionRow> {

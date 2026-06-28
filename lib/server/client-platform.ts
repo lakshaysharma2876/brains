@@ -1,0 +1,617 @@
+import { randomUUID } from "node:crypto";
+import { DEFAULT_ASSISTANT_NAME, TONG_CLIENT_ID } from "./client-os";
+
+const GIB = 1024 ** 3;
+const TIB = 1024 ** 4;
+const DEFAULT_STORAGE_BUCKET = "brainhq-intake";
+const TONG_DEPLOYMENT_URL = "https://brains-liard.vercel.app";
+const TONG_INITIAL_USED_BYTES = Math.round(30.5 * GIB);
+
+type SupabaseConfig = {
+  url: string;
+  key: string;
+  bucket: string;
+};
+
+type StorageAllocationRow = {
+  id: string;
+  client_id: string;
+  storage_bucket: string;
+  path_prefix: string;
+  quota_bytes: number | string;
+  used_bytes: number | string;
+  status: "active" | "paused" | "over_quota";
+};
+
+type BrainHqClientRow = {
+  id: string;
+  name: string;
+  assistant_name: string | null;
+  plan_id: string | null;
+  storage_quota_bytes: number | string | null;
+  total_uploaded_bytes: number | string | null;
+  deployment_url: string | null;
+  status: string | null;
+};
+
+type TrainingJobRow = {
+  id: string;
+  created_at: string;
+  updated_at: string | null;
+  status: string;
+  client_id: string;
+  client_name: string;
+  package_id: string;
+  package_name: string;
+  total_bytes: number | string;
+  file_count: number;
+  notes: string | null;
+  manifest: Record<string, unknown> | null;
+};
+
+export type ClientStoragePlan = {
+  planId: string;
+  name: string;
+  quotaBytes: number;
+  monthlyPriceCents: number;
+  currency: "usd";
+  current: boolean;
+};
+
+export type ClientBillingStatus = {
+  clientId: string;
+  clientName: string;
+  assistantName: string;
+  deploymentUrl: string;
+  status: string;
+  planId: string;
+  planName: string;
+  monthlyPriceCents: number;
+  currency: "usd";
+  storageQuotaBytes: number;
+  usedBytes: number;
+  availableBytes: number;
+  usagePercent: number;
+  setupPaid: boolean;
+  renewalLabel: string;
+  upgradePlans: ClientStoragePlan[];
+};
+
+export type ClientTrainingJob = {
+  jobId: string;
+  status: string;
+  clientId: string;
+  clientName: string;
+  packageId: string;
+  packageName: string;
+  totalBytes: number;
+  fileCount: number;
+  notes: string;
+  createdAt: string;
+  updatedAt?: string | null;
+  estimatedMinutes: number;
+  estimatedCompletionAt: string;
+  remainingSeconds: number;
+  files?: Array<{ name: string; size: number; type: string; path: string }>;
+};
+
+export type ClientUploadResult = ClientTrainingJob & {
+  storage: ClientBillingStatus;
+  uploadDirectory: string;
+};
+
+export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    return fallbackBillingStatus();
+  }
+
+  const { client, allocation } = await ensureTongClientStorage(config);
+  const quotaBytes = Math.max(toNumber(allocation.quota_bytes), toNumber(client.storage_quota_bytes), currentTongPlan().quotaBytes);
+  const usedBytes = Math.max(toNumber(allocation.used_bytes), toNumber(client.total_uploaded_bytes), TONG_INITIAL_USED_BYTES);
+  return billingFromRows(client, allocation, quotaBytes, usedBytes);
+}
+
+export async function listClientTrainingJobs(limit = 12): Promise<ClientTrainingJob[]> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    return [];
+  }
+  const rows = await supabaseRequest<TrainingJobRow[]>(
+    `/rest/v1/training_jobs?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,created_at,updated_at,status,client_id,client_name,package_id,package_name,total_bytes,file_count,notes,manifest&order=created_at.desc&limit=${limit}`,
+    { method: "GET" },
+    config
+  );
+  return rows.map(trainingJobFromRow);
+}
+
+export async function createClientTrainingUpload(input: { files: File[]; notes?: string }): Promise<ClientUploadResult> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase storage is not configured for client uploads.");
+  }
+  const files = input.files.filter((file) => file.size > 0);
+  if (files.length === 0) {
+    throw new Error("Select at least one file to send for training.");
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const { client, allocation } = await ensureTongClientStorage(config);
+  const quotaBytes = Math.max(toNumber(allocation.quota_bytes), currentTongPlan().quotaBytes);
+  const usedBytes = Math.max(toNumber(allocation.used_bytes), toNumber(client.total_uploaded_bytes), TONG_INITIAL_USED_BYTES);
+  if (usedBytes + totalBytes > quotaBytes) {
+    throw new Error(`This upload is over the current storage plan. ${formatBytes(usedBytes)} used + ${formatBytes(totalBytes)} incoming exceeds ${formatBytes(quotaBytes)}.`);
+  }
+
+  const jobId = `tong-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const createdAt = new Date().toISOString();
+  const estimatedMinutes = estimateTrainingMinutes(totalBytes, files.length);
+  const estimatedCompletionAt = new Date(Date.now() + estimatedMinutes * 60_000).toISOString();
+  const storagePrefix = `${allocation.path_prefix}/client-uploads/${jobId}`;
+  const savedFiles = [];
+
+  for (const file of files) {
+    const storagePath = `${storagePrefix}/${randomUUID()}-${safeFileName(file.name)}`;
+    await uploadStorageObject(config, config.bucket, storagePath, file);
+    savedFiles.push({
+      name: file.name,
+      size: file.size,
+      type: file.type || "application/octet-stream",
+      path: storagePath
+    });
+  }
+
+  const plan = currentTongPlan();
+  const manifest = {
+    jobId,
+    status: "queued",
+    clientId: TONG_CLIENT_ID,
+    clientName: "Tong Guan",
+    packageId: plan.planId,
+    packageName: plan.name,
+    existingClient: true,
+    reuseDeploymentUrl: client.deployment_url ?? TONG_DEPLOYMENT_URL,
+    totalBytes,
+    fileCount: savedFiles.length,
+    notes: input.notes?.trim() ?? "",
+    createdAt,
+    estimatedMinutes,
+    estimatedCompletionAt,
+    files: savedFiles
+  };
+
+  await supabaseRequest(
+    "/rest/v1/training_jobs",
+    {
+      method: "POST",
+      body: JSON.stringify([
+        {
+          id: jobId,
+          status: "queued",
+          client_id: TONG_CLIENT_ID,
+          client_name: "Tong Guan",
+          package_id: plan.planId,
+          package_name: plan.name,
+          total_bytes: totalBytes,
+          file_count: savedFiles.length,
+          notes: input.notes?.trim() ?? "",
+          triggered_by: "manual_upload",
+          scheduled_for: createdAt,
+          manifest
+        }
+      ])
+    },
+    config
+  );
+
+  await supabaseRequest(
+    "/rest/v1/brainhq_files",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        savedFiles.map((file) => ({
+          job_id: jobId,
+          file_name: file.name,
+          byte_size: file.size,
+          mime_type: file.type,
+          storage_bucket: config.bucket,
+          storage_path: file.path,
+          metadata: {
+            clientId: TONG_CLIENT_ID,
+            source: "client_os_upload"
+          }
+        }))
+      )
+    },
+    config
+  );
+
+  const nextUsedBytes = usedBytes + totalBytes;
+  await Promise.all([
+    supabaseRequest(
+      `/rest/v1/brainhq_client_storage_allocations?id=eq.${encodeURIComponent(allocation.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          used_bytes: nextUsedBytes,
+          status: nextUsedBytes > quotaBytes ? "over_quota" : "active",
+          updated_at: new Date().toISOString()
+        })
+      },
+      config
+    ),
+    supabaseRequest(
+      `/rest/v1/brainhq_clients?id=eq.${encodeURIComponent(TONG_CLIENT_ID)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          total_uploaded_bytes: nextUsedBytes,
+          storage_quota_bytes: quotaBytes,
+          status: "training",
+          updated_at: new Date().toISOString()
+        })
+      },
+      config
+    )
+  ]);
+
+  const billing = await getClientBillingStatus();
+  return {
+    ...trainingJobFromRow({
+      id: jobId,
+      created_at: createdAt,
+      updated_at: createdAt,
+      status: "queued",
+      client_id: TONG_CLIENT_ID,
+      client_name: "Tong Guan",
+      package_id: plan.planId,
+      package_name: plan.name,
+      total_bytes: totalBytes,
+      file_count: savedFiles.length,
+      notes: input.notes?.trim() ?? "",
+      manifest
+    }),
+    storage: billing,
+    uploadDirectory: `supabase://${config.bucket}/${storagePrefix}`
+  };
+}
+
+export async function recordStorageUpgradeRequest(planId: string): Promise<ClientStoragePlan> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase storage is not configured for upgrade requests.");
+  }
+  const requestedPlan = tongPlans().find((plan) => plan.planId === planId);
+  if (!requestedPlan) {
+    throw new Error("Unknown storage plan.");
+  }
+  await ensureTongClientStorage(config);
+  await supabaseRequest(
+    "/rest/v1/brainhq_payments",
+    {
+      method: "POST",
+      body: JSON.stringify([
+        {
+          client_id: TONG_CLIENT_ID,
+          package_id: requestedPlan.planId,
+          amount_total: requestedPlan.monthlyPriceCents,
+          currency: requestedPlan.currency,
+          status: "requested",
+          metadata: {
+            kind: "storage_plan_change",
+            planName: requestedPlan.name,
+            quotaBytes: requestedPlan.quotaBytes
+          }
+        }
+      ])
+    },
+    config
+  );
+  return requestedPlan;
+}
+
+async function ensureTongClientStorage(config: SupabaseConfig): Promise<{ client: BrainHqClientRow; allocation: StorageAllocationRow }> {
+  const plan = currentTongPlan();
+  const now = new Date().toISOString();
+  await seedTongPlans(config);
+  const clientRows = await supabaseRequest<BrainHqClientRow[]>(
+    "/rest/v1/brainhq_clients?on_conflict=id&select=id,name,assistant_name,plan_id,storage_quota_bytes,total_uploaded_bytes,deployment_url,status",
+    {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify([
+        {
+          id: TONG_CLIENT_ID,
+          name: "Tong Guan",
+          slug: "tong",
+          assistant_name: DEFAULT_ASSISTANT_NAME,
+          status: "live",
+          plan_id: plan.planId,
+          storage_quota_bytes: plan.quotaBytes,
+          deployment_url: process.env.TONG_CLIENT_DEPLOYMENT_URL ?? TONG_DEPLOYMENT_URL,
+          updated_at: now,
+          metadata: {
+            existingClient: true,
+            monthlyPriceCents: plan.monthlyPriceCents,
+            setupPaid: true
+          }
+        }
+      ])
+    },
+    config
+  );
+  const client = clientRows[0];
+  if (!client) {
+    throw new Error("Could not load Tong client record.");
+  }
+
+  const allocationRows = await supabaseRequest<StorageAllocationRow[]>(
+    `/rest/v1/brainhq_client_storage_allocations?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&storage_bucket=eq.${encodeURIComponent(config.bucket)}&select=id,client_id,storage_bucket,path_prefix,quota_bytes,used_bytes,status&limit=1`,
+    { method: "GET" },
+    config
+  );
+  let allocation = allocationRows[0];
+  if (!allocation) {
+    const created = await supabaseRequest<StorageAllocationRow[]>(
+      "/rest/v1/brainhq_client_storage_allocations?select=id,client_id,storage_bucket,path_prefix,quota_bytes,used_bytes,status",
+      {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify([
+          {
+            client_id: TONG_CLIENT_ID,
+            provider: "supabase",
+            storage_bucket: config.bucket,
+            path_prefix: `clients/${TONG_CLIENT_ID}`,
+            quota_bytes: plan.quotaBytes,
+            used_bytes: TONG_INITIAL_USED_BYTES,
+            status: "active",
+            metadata: {
+              packageId: plan.planId,
+              allocatedBy: "client-os"
+            }
+          }
+        ])
+      },
+      config
+    );
+    allocation = created[0];
+  }
+
+  const allocationQuota = toNumber(allocation.quota_bytes);
+  const allocationUsed = toNumber(allocation.used_bytes);
+  if (allocationQuota < plan.quotaBytes || allocationUsed < TONG_INITIAL_USED_BYTES || allocation.path_prefix !== `clients/${TONG_CLIENT_ID}`) {
+    const updated = await supabaseRequest<StorageAllocationRow[]>(
+      `/rest/v1/brainhq_client_storage_allocations?id=eq.${encodeURIComponent(allocation.id)}&select=id,client_id,storage_bucket,path_prefix,quota_bytes,used_bytes,status`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          quota_bytes: Math.max(allocationQuota, plan.quotaBytes),
+          used_bytes: Math.max(allocationUsed, TONG_INITIAL_USED_BYTES),
+          path_prefix: `clients/${TONG_CLIENT_ID}`,
+          updated_at: now
+        })
+      },
+      config
+    );
+    allocation = updated[0] ?? allocation;
+  }
+
+  return { client, allocation };
+}
+
+async function seedTongPlans(config: SupabaseConfig): Promise<void> {
+  await supabaseRequest(
+    "/rest/v1/brainhq_plans?on_conflict=id",
+    {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: JSON.stringify(
+        tongPlans().map((plan) => ({
+          id: plan.planId,
+          name: plan.name,
+          description: `${formatBytes(plan.quotaBytes)} private Second Brain storage`,
+          storage_quota_bytes: plan.quotaBytes,
+          monthly_price_cents: plan.monthlyPriceCents,
+          currency: plan.currency,
+          active: true,
+          features: ["Private memory storage", "Daily source sync", "Client OS access"],
+          metadata: {
+            clientVisible: true
+          }
+        }))
+      )
+    },
+    config
+  );
+}
+
+function billingFromRows(client: BrainHqClientRow, allocation: StorageAllocationRow, quotaBytes: number, usedBytes: number): ClientBillingStatus {
+  const current = currentTongPlan();
+  const usagePercent = quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0;
+  return {
+    clientId: TONG_CLIENT_ID,
+    clientName: client.name || "Tong Guan",
+    assistantName: client.assistant_name || DEFAULT_ASSISTANT_NAME,
+    deploymentUrl: client.deployment_url ?? TONG_DEPLOYMENT_URL,
+    status: allocation.status === "active" ? client.status ?? "live" : allocation.status,
+    planId: String(client.plan_id || current.planId),
+    planName: current.name,
+    monthlyPriceCents: current.monthlyPriceCents,
+    currency: current.currency,
+    storageQuotaBytes: quotaBytes,
+    usedBytes,
+    availableBytes: Math.max(0, quotaBytes - usedBytes),
+    usagePercent,
+    setupPaid: true,
+    renewalLabel: "Monthly",
+    upgradePlans: tongPlans().map((plan) => ({ ...plan, current: plan.planId === current.planId }))
+  };
+}
+
+function fallbackBillingStatus(): ClientBillingStatus {
+  const plan = currentTongPlan();
+  return {
+    clientId: TONG_CLIENT_ID,
+    clientName: "Tong Guan",
+    assistantName: DEFAULT_ASSISTANT_NAME,
+    deploymentUrl: TONG_DEPLOYMENT_URL,
+    status: "live",
+    planId: plan.planId,
+    planName: plan.name,
+    monthlyPriceCents: plan.monthlyPriceCents,
+    currency: plan.currency,
+    storageQuotaBytes: plan.quotaBytes,
+    usedBytes: TONG_INITIAL_USED_BYTES,
+    availableBytes: plan.quotaBytes - TONG_INITIAL_USED_BYTES,
+    usagePercent: Math.round((TONG_INITIAL_USED_BYTES / plan.quotaBytes) * 1000) / 10,
+    setupPaid: true,
+    renewalLabel: "Monthly",
+    upgradePlans: tongPlans()
+  };
+}
+
+function currentTongPlan(): ClientStoragePlan {
+  return {
+    planId: process.env.TONG_STORAGE_PLAN_ID ?? "tong-2tb",
+    name: process.env.TONG_STORAGE_PLAN_NAME ?? "Tony G 2TB Memory",
+    quotaBytes: parseNumber(process.env.TONG_STORAGE_QUOTA_BYTES, 2 * TIB),
+    monthlyPriceCents: parseNumber(process.env.TONG_MONTHLY_PRICE_CENTS, 20_000),
+    currency: "usd",
+    current: true
+  };
+}
+
+function tongPlans(): ClientStoragePlan[] {
+  const current = currentTongPlan();
+  const plans: ClientStoragePlan[] = [
+    {
+      planId: "tong-1tb",
+      name: "1TB Memory",
+      quotaBytes: TIB,
+      monthlyPriceCents: 15_000,
+      currency: "usd",
+      current: current.planId === "tong-1tb"
+    },
+    {
+      planId: "tong-2tb",
+      name: "2TB Memory",
+      quotaBytes: 2 * TIB,
+      monthlyPriceCents: 20_000,
+      currency: "usd",
+      current: current.planId === "tong-2tb"
+    }
+  ];
+  return plans.map((plan) => (plan.planId === current.planId ? { ...plan, ...current, current: true } : plan));
+}
+
+function trainingJobFromRow(row: TrainingJobRow): ClientTrainingJob {
+  const manifest = row.manifest ?? {};
+  const estimatedMinutes = typeof manifest.estimatedMinutes === "number" ? manifest.estimatedMinutes : estimateTrainingMinutes(toNumber(row.total_bytes), row.file_count);
+  const estimatedCompletionAt =
+    typeof manifest.estimatedCompletionAt === "string" ? manifest.estimatedCompletionAt : new Date(new Date(row.created_at).getTime() + estimatedMinutes * 60_000).toISOString();
+  const remainingSeconds = Math.max(0, Math.ceil((new Date(estimatedCompletionAt).getTime() - Date.now()) / 1000));
+  return {
+    jobId: row.id,
+    status: row.status,
+    clientId: row.client_id,
+    clientName: row.client_name,
+    packageId: row.package_id,
+    packageName: row.package_name,
+    totalBytes: toNumber(row.total_bytes),
+    fileCount: row.file_count,
+    notes: row.notes ?? "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    estimatedMinutes,
+    estimatedCompletionAt,
+    remainingSeconds,
+    files: Array.isArray(manifest.files) ? (manifest.files as ClientTrainingJob["files"]) : undefined
+  };
+}
+
+function estimateTrainingMinutes(bytes: number, fileCount: number): number {
+  const gb = bytes / GIB;
+  return Math.max(12, Math.ceil(18 + gb * 9 + Math.min(fileCount, 250) * 0.4));
+}
+
+async function uploadStorageObject(config: SupabaseConfig, bucket: string, path: string, file: File): Promise<void> {
+  const url = `${config.url}/storage/v1/object/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: config.key,
+      authorization: `Bearer ${config.key}`,
+      "content-type": file.type || "application/octet-stream",
+      "x-upsert": "false"
+    },
+    body: Buffer.from(await file.arrayBuffer())
+  });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`Supabase storage upload failed for ${file.name}: ${response.status} ${message.slice(0, 220)}`);
+  }
+}
+
+function getSupabaseConfig(): SupabaseConfig | null {
+  const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const bucket = process.env.BRAINHQ_STORAGE_BUCKET ?? DEFAULT_STORAGE_BUCKET;
+  return url && key ? { url: url.replace(/\/$/, ""), key, bucket } : null;
+}
+
+async function supabaseRequest<T>(path: string, init: RequestInit, config: SupabaseConfig): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("apikey", config.key);
+  headers.set("authorization", `Bearer ${config.key}`);
+  headers.set("content-type", headers.get("content-type") ?? "application/json");
+  const response = await fetch(`${config.url}${path}`, { ...init, headers, cache: "no-store" });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`Supabase platform request failed: ${response.status} ${message.slice(0, 300)}`);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+
+function safeFileName(value: string): string {
+  const dot = value.lastIndexOf(".");
+  const name = dot >= 0 ? value.slice(0, dot) : value;
+  const ext = dot >= 0 ? value.slice(dot) : "";
+  const safeName = name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "upload";
+  const safeExt = ext.replace(/[^a-zA-Z0-9.]+/g, "");
+  return `${safeName}${safeExt}`.slice(0, 180);
+}
+
+function parseNumber(value: string | undefined, fallback: number): number {
+  const parsed = value ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function toNumber(value: number | string | null | undefined): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= TIB) {
+    return `${(bytes / TIB).toFixed(2)} TB`;
+  }
+  if (bytes >= GIB) {
+    return `${(bytes / GIB).toFixed(1)} GB`;
+  }
+  if (bytes >= 1024 ** 2) {
+    return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
