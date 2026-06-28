@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
-import { BrainCircuit, LockKeyhole, Loader2 } from "lucide-react";
+import { LockKeyhole, Loader2 } from "lucide-react";
 
 export function ClientAuthGate({ children }: { children: React.ReactNode }) {
   const [passphrase, setPassphrase] = useState("");
@@ -36,7 +37,7 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ passphrase })
     });
     if (!response.ok) {
-      setError("That phrase did not unlock Tony G.");
+      setError("That phrase did not unlock BrainHQ.");
       return;
     }
     setStatus("authorized");
@@ -54,12 +55,12 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
       </div>
       <form className="relative w-full max-w-md rounded-md border border-amber/25 bg-panel/90 p-5 shadow-[0_0_60px_rgba(215,168,69,0.13)]" onSubmit={submit}>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md border border-amber/30 bg-amber/10">
-            <BrainCircuit className="h-5 w-5 text-amber" />
+          <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md border border-amber/30 bg-black">
+            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={40} height={40} className="h-full w-full object-cover" priority />
           </div>
           <div>
-            <h1 className="text-lg font-semibold">Tony G</h1>
-            <p className="text-xs text-muted">Tong&apos;s second brain</p>
+            <h1 className="text-lg font-semibold">BrainHQ</h1>
+            <p className="text-xs text-muted">Tony G / Tong&apos;s second brain</p>
           </div>
         </div>
         <label className="mt-5 block">

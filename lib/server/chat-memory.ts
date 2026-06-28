@@ -66,7 +66,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
     const session = await ensureRemoteSession(sessionId, supabase);
     const [messages, durableMemories] = await Promise.all([
       supabaseRequest<ChatMessageRow[]>(
-        `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&select=role,content,created_at&order=created_at.asc&limit=48`,
+        `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&select=role,content,created_at&order=created_at.asc&limit=120`,
         { method: "GET" },
         supabase
       ),
@@ -124,7 +124,7 @@ export async function rememberChatTurn(input: {
 
   const existing = await ensureRemoteSession(input.sessionId, supabase);
   const recentMessages = await supabaseRequest<ChatMessageRow[]>(
-    `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(input.sessionId)}&select=role,content,created_at&order=created_at.asc&limit=80`,
+    `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(input.sessionId)}&select=role,content,created_at&order=created_at.asc&limit=160`,
     { method: "GET" },
     supabase
   );
@@ -279,7 +279,7 @@ export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
       role: message.role,
       content: message.content.slice(0, 4000)
     }))
-    .slice(-18);
+    .slice(-40);
 }
 
 function normalizeSessionId(value: string | undefined): string {
@@ -367,24 +367,24 @@ function selectRecentMessages(messages: ChatMemoryMessage[]): ChatMemoryMessage[
   const deduped = Array.from(new Map(messages.map((message, index) => [`${message.role}:${message.content}:${message.createdAt ?? index}`, message])).values());
   return deduped
     .filter((message) => message.content.trim())
-    .slice(-24)
+    .slice(-60)
     .map((message) => ({ ...message, content: message.content.slice(0, 4000) }));
 }
 
 function updateRollingSummary(previous: string, messages: ChatMemoryMessage[]): string {
-  const meaningful = messages.filter((message) => message.content.trim()).slice(-16);
+  const meaningful = messages.filter((message) => message.content.trim()).slice(-40);
   const preferenceLines = meaningful
     .filter((message) => message.role === "user" && /\b(remember|call me|my name|prefer|always|don't|do not|important|follow up|remind)\b/i.test(message.content))
     .map((message) => `- ${message.content.replace(/\s+/g, " ").slice(0, 260)}`);
-  const latestLines = meaningful.slice(-8).map((message) => `- ${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 260)}`);
+  const latestLines = meaningful.slice(-16).map((message) => `- ${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 360)}`);
   return [
-    previous ? `Prior summary: ${previous.replace(/\s+/g, " ").slice(0, 1400)}` : "",
+    previous ? `Prior summary: ${previous.replace(/\s+/g, " ").slice(0, 2400)}` : "",
     preferenceLines.length ? `Persistent user preferences/instructions:\n${preferenceLines.join("\n")}` : "",
     `Recent conversation:\n${latestLines.join("\n")}`
   ]
     .filter(Boolean)
     .join("\n\n")
-    .slice(-3000);
+    .slice(-6000);
 }
 
 function titleFromQuestion(question: string): string {

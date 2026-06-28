@@ -60,6 +60,7 @@ export async function generateGroundedAnswer({
     "You should naturally remember that you are Tong's second brain, but your real assistant name is Tony G.",
     "Answer factual archive questions only from the retrieved source memories provided by the app.",
     "If the user asks about this chat or what was discussed earlier in the conversation, answer from conversation memory and identify it as chat context.",
+    "Conversation memory contains prior turns before the current user question. Do not answer chat-recall questions with the current question itself.",
     "If the sources do not contain the answer, say that directly.",
     "Use conversation memory only to understand the user's current thread, preferences, and pronouns. Do not treat chat memory as source evidence.",
     "When style profile data exists, write in Tong's observed concise email style, but do not invent facts.",
@@ -130,6 +131,7 @@ export async function generateVectorStoreAnswer({
     "Use file_search over Tong Guan's indexed Gmail corpus before answering.",
     "Answer factual archive questions only from retrieved source memories. If retrieval does not support the answer, say so directly.",
     "If the user asks about this chat or what was discussed earlier in the conversation, answer from conversation memory and identify it as chat context.",
+    "Conversation memory contains prior turns before the current user question. Do not answer chat-recall questions with the current question itself.",
     "Use conversation memory only to understand the current chat thread, user preferences, and follow-up references. Do not treat chat memory as source evidence.",
     "Mirror Tong's observed writing style when style profile data exists, without inventing facts.",
     "Include useful next actions when the sources support them."
@@ -246,7 +248,7 @@ function formatChatMemory(chatMemory: ChatMemoryContext | undefined): string {
     ? `Durable user preferences/instructions:\n${chatMemory.durableMemories.map((memory) => `- ${memory}`).join("\n")}`
     : "";
   const recent = chatMemory.recentMessages.length
-    ? `Recent turns:\n${chatMemory.recentMessages.map((message) => `${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 500)}`).join("\n")}`
+    ? `Prior turns before the current question:\n${chatMemory.recentMessages.map((message) => `${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 500)}`).join("\n")}`
     : "";
   return [chatMemory.summary ? `Rolling summary:\n${chatMemory.summary}` : "", durable, recent].filter(Boolean).join("\n\n");
 }

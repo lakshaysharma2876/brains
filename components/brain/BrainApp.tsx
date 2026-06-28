@@ -1,9 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BrainCircuit,
   Check,
   Database,
   Download,
@@ -116,12 +116,61 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryError, setChatHistoryError] = useState("");
   const clientMode = mode === "client";
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
+  const restoredClientStateRef = useRef(false);
+
+  const loadChatSessions = useCallback(async () => {
+    setChatHistoryLoading(true);
+    setChatHistoryError("");
+    try {
+      const response = await fetch("/api/client/chats", { cache: "no-store" });
+      const json = (await response.json().catch(() => null)) as { sessions?: ChatSessionSummary[]; error?: string } | null;
+      if (!response.ok || !json?.sessions) {
+        throw new Error(json?.error ?? "Could not load chat history.");
+      }
+      setChatSessions(json.sessions);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : "Could not load chat history.");
+    } finally {
+      setChatHistoryLoading(false);
+    }
+  }, []);
+
+  const loadChatSession = useCallback(
+    async (sessionId: string, options: { closePanel?: boolean } = {}) => {
+      setChatHistoryLoading(true);
+      setChatHistoryError("");
+      try {
+        const response = await fetch(`/api/client/chats/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+        const json = (await response.json().catch(() => null)) as { messages?: Array<ChatMessage & { createdAt?: string }>; error?: string } | null;
+        if (!response.ok || !json?.messages) {
+          throw new Error(json?.error ?? "Could not load this chat.");
+        }
+        setChatSessionId(sessionId);
+        setMessages(json.messages.length ? json.messages.map((message) => ({ ...message, id: message.id || crypto.randomUUID() })) : [welcomeMessage]);
+        setSelectedNodeId(null);
+        setNodeDetail(null);
+        setActiveNodeIds([]);
+        if (options.closePanel !== false) {
+          setChatHistoryOpen(false);
+        }
+      } catch (error) {
+        setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
+      } finally {
+        setChatHistoryLoading(false);
+      }
+    },
+    [welcomeMessage]
+  );
 
   useEffect(() => {
     void refreshState();
   }, []);
 
   useEffect(() => {
+    if (restoredClientStateRef.current) {
+      return;
+    }
+    restoredClientStateRef.current = true;
     const savedTheme = window.localStorage.getItem("tony-g-theme");
     if (savedTheme === "light" || savedTheme === "dark") {
       setThemeMode(savedTheme);
@@ -137,8 +186,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     const savedChatSessionId = window.localStorage.getItem("tony-g-chat-session-id");
     if (savedChatSessionId) {
       setChatSessionId(savedChatSessionId);
+      if (clientMode) {
+        void loadChatSession(savedChatSessionId, { closePanel: false });
+      }
     }
-  }, []);
+    if (clientMode) {
+      void loadChatSessions();
+    }
+  }, [clientMode, loadChatSession, loadChatSessions]);
 
   useEffect(() => {
     if (!clientMode) {
@@ -248,7 +303,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           question,
           model: selectedModel,
           sessionId: chatSessionId,
-          history: [...messages, userMessage].slice(-18).map((message) => ({
+          history: messages.slice(-40).map((message) => ({
             role: message.role,
             content: message.content
           }))
@@ -323,45 +378,6 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     await loadChatSessions();
   }
 
-  async function loadChatSessions() {
-    setChatHistoryLoading(true);
-    setChatHistoryError("");
-    try {
-      const response = await fetch("/api/client/chats", { cache: "no-store" });
-      const json = (await response.json().catch(() => null)) as { sessions?: ChatSessionSummary[]; error?: string } | null;
-      if (!response.ok || !json?.sessions) {
-        throw new Error(json?.error ?? "Could not load chat history.");
-      }
-      setChatSessions(json.sessions);
-    } catch (error) {
-      setChatHistoryError(error instanceof Error ? error.message : "Could not load chat history.");
-    } finally {
-      setChatHistoryLoading(false);
-    }
-  }
-
-  async function loadChatSession(sessionId: string) {
-    setChatHistoryLoading(true);
-    setChatHistoryError("");
-    try {
-      const response = await fetch(`/api/client/chats/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
-      const json = (await response.json().catch(() => null)) as { messages?: Array<ChatMessage & { createdAt?: string }>; error?: string } | null;
-      if (!response.ok || !json?.messages) {
-        throw new Error(json?.error ?? "Could not load this chat.");
-      }
-      setChatSessionId(sessionId);
-      setMessages(json.messages.length ? json.messages.map((message) => ({ ...message, id: message.id || crypto.randomUUID() })) : [welcomeMessage]);
-      setSelectedNodeId(null);
-      setNodeDetail(null);
-      setActiveNodeIds([]);
-      setChatHistoryOpen(false);
-    } catch (error) {
-      setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
-    } finally {
-      setChatHistoryLoading(false);
-    }
-  }
-
   async function handleImport(file: File) {
     setImportPending(true);
     try {
@@ -421,12 +437,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-amber/40 bg-[radial-gradient(circle_at_50%_35%,rgba(240,192,96,0.22),rgba(255,255,255,0.04))]">
-            <BrainCircuit className="h-5 w-5 text-amber" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber/45 bg-black shadow-[0_0_18px_rgba(255,168,43,0.18)]">
+            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={36} height={36} className="h-full w-full object-cover" priority />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{clientMode ? assistantName : "Second Brain"}</div>
-            <div className="hidden truncate text-[11px] text-muted sm:block">{clientMode ? "Tong Guan's Second Brain" : "Misty Interactive Studios Inc / Tong Dats"}</div>
+            <div className="truncate text-sm font-semibold">BrainHQ</div>
+            <div className="hidden truncate text-[11px] text-muted sm:block">
+              {clientMode ? `${assistantName} / Tong Guan's Second Brain` : "Misty Interactive Studios Inc"}
+            </div>
           </div>
         </div>
         <nav className="hidden items-center gap-1 text-xs text-muted md:flex">
@@ -891,7 +909,7 @@ function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantN
     role: "assistant",
     content: state.corpus.realEmailCorpusIndexed
       ? clientMode
-        ? `Hi, I'm ${assistantName}, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories and show the source bubbles behind each answer.`
+        ? `Hi, I'm ${assistantName} inside BrainHQ, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories, keep this chat in context, and show the source bubbles behind each answer.`
         : `Tong Dats memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask about decisions, projects, Do What U Luv, people, operations, finance, travel, or legal context.`
       : `${assistantName} does not have the indexed memory loaded yet.`
   };
