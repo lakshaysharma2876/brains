@@ -15,12 +15,14 @@ export async function POST(request: Request, context: { params: Promise<{ connec
   }
 
   try {
+    const connectionId = new URL(request.url).searchParams.get("connectionId") ?? undefined;
     const body = (await request.json()) as {
       mode?: "all" | "selected";
       resourceIds?: string[];
       resourceSnapshot?: Array<{ id: string; label: string; type: string; description?: string; parentId?: string; count?: number }>;
     };
     const connection = await saveConnectorSelection(connector, {
+      connectionId,
       mode: body.mode,
       resourceIds: Array.isArray(body.resourceIds) ? body.resourceIds : [],
       resourceSnapshot: Array.isArray(body.resourceSnapshot)

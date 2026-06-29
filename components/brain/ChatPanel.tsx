@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, Fragment, useState } from "react";
-import { Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from "lucide-react";
+import { History, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from "lucide-react";
 import type { ChatMessage } from "./types";
 
 export function ChatPanel({
@@ -10,6 +10,8 @@ export function ChatPanel({
   messages,
   onExpandedChange,
   pending,
+  historyCount,
+  onOpenHistory,
   onSubmit,
   onNewChat
 }: {
@@ -18,6 +20,8 @@ export function ChatPanel({
   messages: ChatMessage[];
   onExpandedChange: (expanded: boolean) => void;
   pending: boolean;
+  historyCount: number;
+  onOpenHistory: () => void;
   onSubmit: (question: string) => void;
   onNewChat: () => void;
 }) {
@@ -44,6 +48,16 @@ export function ChatPanel({
           <div className="text-[11px] text-muted">Private memory assistant</div>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            className="flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-line text-xs text-muted hover:text-mist sm:w-auto sm:px-3"
+            onClick={onOpenHistory}
+            type="button"
+            aria-label="Open chat history"
+          >
+            <History className="h-4 w-4" />
+            <span className="hidden sm:inline">Chats</span>
+            {historyCount > 0 ? <span className="hidden rounded border border-line px-1.5 py-0.5 text-[10px] sm:inline">{historyCount}</span> : null}
+          </button>
           <button
             aria-label={expanded ? "Collapse chat" : "Expand chat"}
             className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"

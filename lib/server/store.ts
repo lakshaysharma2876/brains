@@ -177,6 +177,24 @@ If the corpus has not been indexed or no strong source match exists, say that in
   }
 
   async query(question: string, model: ChatModel = "gpt-5.5", chatMemory?: ChatMemoryContext) {
+    const chatRecallAnswer = createChatRecallAnswer(question, chatMemory);
+    if (chatRecallAnswer) {
+      return {
+        answer: chatRecallAnswer,
+        citations: [],
+        activatedNodeIds: [],
+        graph: { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] },
+        cost: {
+          model,
+          inputTokens: 0,
+          outputTokens: 0,
+          modelCostUsd: 0,
+          customerCostUsd: 0,
+          markupRate: 0.3
+        }
+      };
+    }
+
     if (this.vectorStoreId) {
       const vectorAnswer = await generateVectorStoreAnswer({
         question,
@@ -339,4 +357,50 @@ function createQueryPlaceholder(question: string): GraphNode {
     activation: 1,
     metadata: { query: question }
   };
+}
+
+function createChatRecallAnswer(question: string, chatMemory: ChatMemoryContext | undefined): string | null {
+  if (!chatMemory || !isChatRecallQuestion(question)) {
+    return null;
+  }
+  const normalizedQuestion = normalizeRecallText(question);
+  const priorUserMessages = chatMemory.recentMessages
+    .filter((message) => message.role === "user")
+    .filter((message) => normalizeRecallText(message.content) !== normalizedQuestion)
+    .filter((message) => message.content.trim())
+    .slice(-6);
+
+  if (priorUserMessages.length === 0) {
+    if (chatMemory.summary.trim()) {
+      return `From chat context, I have this prior conversation summary:\n\n${chatMemory.summary}`;
+    }
+    return "I do not have earlier chat context saved in this conversation yet. Ask a few questions in this chat and I will remember them here.";
+  }
+
+  const latest = priorUserMessages[priorUserMessages.length - 1];
+  const recentLines = priorUserMessages
+    .slice(-5)
+    .map((message, index) => `${index + 1}. ${message.content.replace(/\s+/g, " ").trim()}`)
+    .join("\n");
+
+  return [
+    "From chat context, the most recent thing you asked before this was:",
+    "",
+    `"${latest.content.replace(/\s+/g, " ").trim()}"`,
+    "",
+    priorUserMessages.length > 1 ? `Recent earlier questions I still have in this thread:\n${recentLines}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function isChatRecallQuestion(question: string): boolean {
+  const normalized = question.toLowerCase();
+  const asksForPriorChat = /\b(what|which|remind|remember|recap|summari[sz]e|history)\b/.test(normalized);
+  const mentionsConversation = /\b(ask|asked|say|said|told|chat|conversation|earlier|before|previous|while ago|last time|minutes ago)\b/.test(normalized);
+  return asksForPriorChat && mentionsConversation;
+}
+
+function normalizeRecallText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
 }

@@ -32,6 +32,12 @@ type ChatMessageRow = {
   created_at: string;
 };
 
+type ChatMessageFullRow = ChatMessageRow & {
+  id: string;
+  citations: ChatCitation[] | null;
+  cost: CostEstimate | null;
+};
+
 type AssistantMemoryRow = {
   content: string;
 };
@@ -60,7 +66,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
     const session = await ensureRemoteSession(sessionId, supabase);
     const [messages, durableMemories] = await Promise.all([
       supabaseRequest<ChatMessageRow[]>(
-        `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&select=role,content,created_at&order=created_at.asc&limit=48`,
+        `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&select=role,content,created_at&order=created_at.asc&limit=120`,
         { method: "GET" },
         supabase
       ),
@@ -118,7 +124,7 @@ export async function rememberChatTurn(input: {
 
   const existing = await ensureRemoteSession(input.sessionId, supabase);
   const recentMessages = await supabaseRequest<ChatMessageRow[]>(
-    `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(input.sessionId)}&select=role,content,created_at&order=created_at.asc&limit=80`,
+    `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(input.sessionId)}&select=role,content,created_at&order=created_at.asc&limit=160`,
     { method: "GET" },
     supabase
   );
@@ -170,6 +176,91 @@ export async function rememberChatTurn(input: {
   await maybeCaptureRemoteDurableMemory(supabase, input.sessionId, input.question);
 }
 
+export type ChatSessionSummary = {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+};
+
+export type StoredChatSession = {
+  session: ChatSessionSummary;
+  messages: Array<{
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    citations?: ChatCitation[];
+    cost?: CostEstimate;
+    createdAt: string;
+  }>;
+};
+
+export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]> {
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    return Array.from(localSessions.values())
+      .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
+      .slice(0, limit)
+      .map(sessionSummaryFromRow);
+  }
+
+  const rows = await supabaseRequest<ChatSessionRow[]>(
+    `/rest/v1/client_chat_sessions?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&order=last_message_at.desc&limit=${limit}`,
+    { method: "GET" },
+    supabase
+  );
+  return rows.map(sessionSummaryFromRow);
+}
+
+export async function loadStoredChatSession(sessionId: string): Promise<StoredChatSession> {
+  if (!isValidSessionId(sessionId)) {
+    throw new Error("Invalid chat session.");
+  }
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    const session = getLocalSession(sessionId);
+    return {
+      session: sessionSummaryFromRow(session),
+      messages: session.messages.map((message, index) => ({
+        id: `${sessionId}-${index}`,
+        role: message.role,
+        content: message.content,
+        createdAt: message.createdAt ?? session.created_at
+      }))
+    };
+  }
+
+  const [sessions, messages] = await Promise.all([
+    supabaseRequest<ChatSessionRow[]>(
+      `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&limit=1`,
+      { method: "GET" },
+      supabase
+    ),
+    supabaseRequest<ChatMessageFullRow[]>(
+      `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,role,content,citations,cost,created_at&order=created_at.asc&limit=120`,
+      { method: "GET" },
+      supabase
+    )
+  ]);
+  const session = sessions[0];
+  if (!session) {
+    throw new Error("Chat session was not found.");
+  }
+  return {
+    session: sessionSummaryFromRow(session),
+    messages: messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      citations: message.citations ?? undefined,
+      cost: message.cost ?? undefined,
+      createdAt: message.created_at
+    }))
+  };
+}
+
 export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
   if (!Array.isArray(value)) {
     return [];
@@ -188,12 +279,27 @@ export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
       role: message.role,
       content: message.content.slice(0, 4000)
     }))
-    .slice(-18);
+    .slice(-40);
 }
 
 function normalizeSessionId(value: string | undefined): string {
   const trimmed = value?.trim();
-  return trimmed && /^[a-zA-Z0-9._:-]{8,120}$/.test(trimmed) ? trimmed : `chat-${randomUUID()}`;
+  return trimmed && isValidSessionId(trimmed) ? trimmed : `chat-${randomUUID()}`;
+}
+
+function isValidSessionId(value: string): boolean {
+  return /^[a-zA-Z0-9._:-]{8,120}$/.test(value);
+}
+
+function sessionSummaryFromRow(row: ChatSessionRow): ChatSessionSummary {
+  return {
+    id: row.id,
+    title: row.title ?? "New conversation",
+    summary: row.summary ?? "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastMessageAt: row.last_message_at
+  };
 }
 
 async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): Promise<ChatSessionRow> {
@@ -261,24 +367,24 @@ function selectRecentMessages(messages: ChatMemoryMessage[]): ChatMemoryMessage[
   const deduped = Array.from(new Map(messages.map((message, index) => [`${message.role}:${message.content}:${message.createdAt ?? index}`, message])).values());
   return deduped
     .filter((message) => message.content.trim())
-    .slice(-24)
+    .slice(-60)
     .map((message) => ({ ...message, content: message.content.slice(0, 4000) }));
 }
 
 function updateRollingSummary(previous: string, messages: ChatMemoryMessage[]): string {
-  const meaningful = messages.filter((message) => message.content.trim()).slice(-16);
+  const meaningful = messages.filter((message) => message.content.trim()).slice(-40);
   const preferenceLines = meaningful
     .filter((message) => message.role === "user" && /\b(remember|call me|my name|prefer|always|don't|do not|important|follow up|remind)\b/i.test(message.content))
     .map((message) => `- ${message.content.replace(/\s+/g, " ").slice(0, 260)}`);
-  const latestLines = meaningful.slice(-8).map((message) => `- ${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 260)}`);
+  const latestLines = meaningful.slice(-16).map((message) => `- ${message.role}: ${message.content.replace(/\s+/g, " ").slice(0, 360)}`);
   return [
-    previous ? `Prior summary: ${previous.replace(/\s+/g, " ").slice(0, 1400)}` : "",
+    previous ? `Prior summary: ${previous.replace(/\s+/g, " ").slice(0, 2400)}` : "",
     preferenceLines.length ? `Persistent user preferences/instructions:\n${preferenceLines.join("\n")}` : "",
     `Recent conversation:\n${latestLines.join("\n")}`
   ]
     .filter(Boolean)
     .join("\n\n")
-    .slice(-3000);
+    .slice(-6000);
 }
 
 function titleFromQuestion(question: string): string {

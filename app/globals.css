@@ -183,7 +183,7 @@ button {
 
 .brain-chat.expanded .brain-chat-messages {
   width: 100%;
-  max-width: 820px;
+  max-width: 780px;
   margin: 0 auto;
   padding: 28px clamp(16px, 4vw, 44px);
 }
@@ -214,13 +214,13 @@ button {
 
 .brain-chat.expanded .brain-message.assistant {
   width: fit-content;
-  max-width: min(100%, 760px);
+  max-width: min(100%, 720px);
   border-color: transparent;
   background: transparent;
 }
 
 .brain-chat.expanded .brain-message.user {
-  max-width: min(72%, 680px);
+  max-width: min(66%, 620px);
   margin-right: 0;
 }
 
@@ -263,11 +263,24 @@ button {
   box-shadow: -42px 0 110px rgba(0, 0, 0, 0.42);
 }
 
+.client-history-panel {
+  display: flex;
+  width: min(420px, 100vw);
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid rgba(230, 241, 238, 0.16);
+  background:
+    radial-gradient(circle at 18% 0%, rgba(240, 192, 96, 0.1), transparent 28%),
+    rgb(var(--color-panel));
+  box-shadow: -42px 0 110px rgba(0, 0, 0, 0.42);
+}
+
 .brain-shell[data-theme="light"] .client-settings-backdrop {
   background: rgba(48, 39, 26, 0.24);
 }
 
-.brain-shell[data-theme="light"] .client-settings-panel {
+.brain-shell[data-theme="light"] .client-settings-panel,
+.brain-shell[data-theme="light"] .client-history-panel {
   box-shadow: -42px 0 110px rgba(74, 55, 28, 0.18);
 }
 

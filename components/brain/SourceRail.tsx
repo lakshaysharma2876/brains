@@ -110,8 +110,13 @@ export function SourceRail({
         </div>
 
         <div className="border-t border-line px-4 py-3 text-xs text-muted">
-          <div className="font-semibold text-mist">{state?.corpus.realEmailCorpusIndexed ? "Real corpus indexed" : "Corpus not indexed"}</div>
-          <div>{state?.corpus.embeddingModel ?? "No embedding index loaded"}</div>
+          <a className="font-semibold text-mist hover:text-amber" href="https://themisty.com" rel="noreferrer" target="_blank">
+            Developed by The Misty
+          </a>
+          <div>Copyright 2026 Krishna Gupta. All rights reserved.</div>
+          <a className="mt-1 inline-flex rounded border border-line px-2 py-1 text-[11px] text-muted hover:border-amber/50 hover:text-mist" href="mailto:krishna@themisty.com">
+            Contact
+          </a>
         </div>
       </div>
     </aside>

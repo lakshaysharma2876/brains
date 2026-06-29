@@ -15,6 +15,7 @@ export interface ClientOsSettings {
 }
 
 export interface ClientSourceConnection {
+  id?: string;
   clientId: string;
   provider: ClientConnectorId;
   providerAccountId: string;
@@ -62,6 +63,7 @@ export interface PublicConnectorStatus {
   configured: boolean;
   oauth: boolean;
   connected: boolean;
+  connectedCount: number;
   accountLabel?: string;
   status?: ConnectorStatus;
   syncStatus?: ConnectorSyncStatus;
@@ -69,6 +71,17 @@ export interface PublicConnectorStatus {
   lastSyncAt?: string | null;
   selectionMode?: "all" | "selected";
   selectedResourceCount?: number;
+  accounts: Array<{
+    id: string;
+    provider: ClientConnectorId;
+    accountLabel: string;
+    status: ConnectorStatus;
+    syncStatus: ConnectorSyncStatus;
+    connectedAt: string;
+    lastSyncAt?: string | null;
+    selectionMode: "all" | "selected";
+    selectedResourceCount: number;
+  }>;
 }
 
 export interface SourceSyncResult {
@@ -87,6 +100,7 @@ export interface ClientSourceOverview {
   generatedAt: string;
   connectors: PublicConnectorStatus[];
   connections: Array<{
+    id?: string;
     provider: ClientConnectorId;
     label: string;
     accountLabel: string;
@@ -217,7 +231,7 @@ const CONNECTORS: SourceConnectorDefinition[] = [
   {
     id: "files",
     label: "Files",
-    description: "Manual data drops handled by Misty for deeper training updates.",
+    description: "Upload archives, documents, notes, and images directly into the training queue.",
     category: "files",
     scopes: []
   }
@@ -304,6 +318,7 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
   const supabase = getSupabaseConfig();
   if (supabase) {
     type ClientSourceConnectionRow = {
+      id: string;
       client_id: string;
       provider: ClientConnectorId;
       provider_account_id: string | null;
@@ -324,7 +339,7 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
     let rows: ClientSourceConnectionRow[];
     try {
       rows = await supabaseRequest<ClientSourceConnectionRow[]>(
-        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,resource_selection_mode,selected_resource_ids,resource_snapshot,raw_metadata,access_token_encrypted,refresh_token_encrypted`,
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,resource_selection_mode,selected_resource_ids,resource_snapshot,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
         { method: "GET" },
         supabase
       );
@@ -334,12 +349,13 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
         throw error;
       }
       rows = await supabaseRequest<ClientSourceConnectionRow[]>(
-        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted`,
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
         { method: "GET" },
         supabase
       );
     }
     return rows.map((row) => ({
+      id: row.id,
       clientId: row.client_id,
       provider: row.provider,
       providerAccountId: row.provider_account_id ?? row.provider,
@@ -378,7 +394,7 @@ export async function upsertClientConnection(connection: ClientSourceConnection)
 
   const supabase = getSupabaseConfig();
   if (supabase) {
-    const row = {
+    const row: Record<string, unknown> = {
       client_id: normalized.clientId,
       provider: normalized.provider,
       provider_account_id: normalized.providerAccountId,
@@ -396,33 +412,46 @@ export async function upsertClientConnection(connection: ClientSourceConnection)
       access_token_encrypted: normalized.accessTokenEncrypted ?? null,
       refresh_token_encrypted: normalized.refreshTokenEncrypted ?? null
     };
+    if (normalized.id) {
+      row.id = normalized.id;
+    }
     try {
-      await upsertConnectionRow(row, supabase);
+      const saved = await upsertConnectionRow(row, supabase, "client_id,provider,provider_account_id");
+      return { ...normalized, id: saved.id ?? normalized.id };
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
-      if (!message.includes("resource_selection_mode") && !message.includes("selected_resource_ids") && !message.includes("resource_snapshot")) {
+      const missingResourceColumns =
+        message.includes("resource_selection_mode") || message.includes("selected_resource_ids") || message.includes("resource_snapshot");
+      const missingAccountConstraint = message.includes("no unique or exclusion constraint") || message.includes("client_source_connections_account_unique_idx");
+      if (!missingResourceColumns && !missingAccountConstraint) {
         throw error;
       }
-      const legacyRow = Object.fromEntries(
-        Object.entries(row).filter(([key]) => !["resource_selection_mode", "selected_resource_ids", "resource_snapshot"].includes(key))
-      );
-      await upsertConnectionRow(legacyRow, supabase);
+      const legacyRow = missingResourceColumns
+        ? Object.fromEntries(Object.entries(row).filter(([key]) => !["resource_selection_mode", "selected_resource_ids", "resource_snapshot"].includes(key)))
+        : row;
+      const saved = await upsertConnectionRow(legacyRow, supabase, missingAccountConstraint ? "client_id,provider" : "client_id,provider,provider_account_id");
+      return { ...normalized, id: saved.id ?? normalized.id };
     }
-    return normalized;
   }
 
   const state = await readLocalState();
+  const connectionId = normalized.id ?? `${normalized.provider}:${normalized.providerAccountId}`;
   state.connections = [
-    normalized,
-    ...state.connections.filter((candidate) => candidate.clientId !== TONG_CLIENT_ID || candidate.provider !== normalized.provider)
+    { ...normalized, id: connectionId },
+    ...state.connections.filter(
+      (candidate) =>
+        candidate.clientId !== TONG_CLIENT_ID ||
+        candidate.provider !== normalized.provider ||
+        candidate.providerAccountId !== normalized.providerAccountId
+    )
   ];
   await writeLocalState(state);
-  return normalized;
+  return { ...normalized, id: connectionId };
 }
 
-export async function markSourceSyncQueued(provider?: ClientConnectorId): Promise<ClientSourceConnection[]> {
+export async function markSourceSyncQueued(provider?: ClientConnectorId, connectionId?: string): Promise<ClientSourceConnection[]> {
   const connections = await listClientConnections();
-  const selected = provider ? connections.filter((connection) => connection.provider === provider) : connections;
+  const selected = selectConnections(connections, provider, connectionId);
   const now = new Date().toISOString();
   const updated: ClientSourceConnection[] = [];
   for (const connection of selected) {
@@ -441,9 +470,9 @@ export async function markSourceSyncQueued(provider?: ClientConnectorId): Promis
   return updated;
 }
 
-export async function syncClientSources(provider?: ClientConnectorId): Promise<SourceSyncResult> {
+export async function syncClientSources(provider?: ClientConnectorId, connectionId?: string): Promise<SourceSyncResult> {
   const connections = await listClientConnections();
-  const selected = provider ? connections.filter((connection) => connection.provider === provider) : connections;
+  const selected = selectConnections(connections, provider, connectionId);
   const result: SourceSyncResult = {
     provider,
     syncedConnections: 0,
@@ -515,8 +544,8 @@ export async function syncClientSources(provider?: ClientConnectorId): Promise<S
   return result;
 }
 
-export async function listConnectorResources(provider: ClientConnectorId): Promise<ConnectorResource[]> {
-  const connection = (await listClientConnections()).find((candidate) => candidate.provider === provider);
+export async function listConnectorResources(provider: ClientConnectorId, connectionId?: string): Promise<ConnectorResource[]> {
+  const connection = selectConnections(await listClientConnections(), provider, connectionId)[0];
   if (!connection) {
     throw new Error("Connect this source before choosing data.");
   }
@@ -557,9 +586,9 @@ export async function listConnectorResources(provider: ClientConnectorId): Promi
 
 export async function saveConnectorSelection(
   provider: ClientConnectorId,
-  input: { mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[] }
+  input: { connectionId?: string; mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[] }
 ): Promise<ClientSourceConnection> {
-  const connection = (await listClientConnections()).find((candidate) => candidate.provider === provider);
+  const connection = selectConnections(await listClientConnections(), provider, input.connectionId)[0];
   if (!connection) {
     throw new Error("Connect this source before choosing data.");
   }
@@ -580,9 +609,13 @@ export async function saveConnectorSelection(
 }
 
 export function publicConnectorStatuses(connections: ClientSourceConnection[]): PublicConnectorStatus[] {
-  const byProvider = new Map(connections.map((connection) => [connection.provider, connection]));
+  const byProvider = new Map<ClientConnectorId, ClientSourceConnection[]>();
+  for (const connection of connections) {
+    byProvider.set(connection.provider, [...(byProvider.get(connection.provider) ?? []), connection]);
+  }
   return CONNECTORS.map((connector) => {
-    const connection = byProvider.get(connector.id);
+    const accounts = byProvider.get(connector.id) ?? [];
+    const primary = accounts[0];
     return {
       id: connector.id,
       label: connector.label,
@@ -590,16 +623,57 @@ export function publicConnectorStatuses(connections: ClientSourceConnection[]): 
       category: connector.category,
       configured: connector.id === "files" || isConnectorConfigured(connector),
       oauth: Boolean(connector.oauthProvider),
-      connected: Boolean(connection),
-      accountLabel: connection?.accountLabel,
-      status: connection?.status,
-      syncStatus: connection?.syncStatus,
-      connectedAt: connection?.connectedAt,
-      lastSyncAt: connection?.lastSyncAt,
-      selectionMode: connection?.resourceSelectionMode ?? "all",
-      selectedResourceCount: connection?.selectedResourceIds?.length ?? 0
+      connected: accounts.length > 0,
+      connectedCount: accounts.length,
+      accountLabel: accounts.length > 1 ? `${accounts.length} accounts connected` : primary?.accountLabel,
+      status: primary?.status,
+      syncStatus: accounts.some((account) => account.syncStatus === "syncing")
+        ? "syncing"
+        : accounts.some((account) => account.syncStatus === "queued")
+          ? "queued"
+          : accounts.some((account) => account.syncStatus === "error")
+            ? "error"
+            : primary?.syncStatus,
+      connectedAt: primary?.connectedAt,
+      lastSyncAt: newestDate(accounts.map((account) => account.lastSyncAt).filter(Boolean) as string[]),
+      selectionMode: accounts.some((account) => account.resourceSelectionMode === "selected") ? "selected" : "all",
+      selectedResourceCount: accounts.reduce((sum, account) => sum + (account.selectedResourceIds?.length ?? 0), 0),
+      accounts: accounts.map((account) => ({
+        id: connectionPublicId(account),
+        provider: account.provider,
+        accountLabel: account.accountLabel,
+        status: account.status,
+        syncStatus: account.syncStatus,
+        connectedAt: account.connectedAt,
+        lastSyncAt: account.lastSyncAt,
+        selectionMode: account.resourceSelectionMode ?? "all",
+        selectedResourceCount: account.selectedResourceIds?.length ?? 0
+      }))
     };
   });
+}
+
+function selectConnections(connections: ClientSourceConnection[], provider?: ClientConnectorId, connectionId?: string): ClientSourceConnection[] {
+  return connections.filter((connection) => {
+    if (provider && connection.provider !== provider) {
+      return false;
+    }
+    if (!connectionId) {
+      return true;
+    }
+    return connectionPublicId(connection) === connectionId;
+  });
+}
+
+function connectionPublicId(connection: ClientSourceConnection): string {
+  return connection.id ?? `${connection.provider}:${connection.providerAccountId}`;
+}
+
+function newestDate(values: string[]): string | null {
+  if (values.length === 0) {
+    return null;
+  }
+  return values.reduce((latest, value) => (new Date(value).getTime() > new Date(latest).getTime() ? value : latest), values[0]);
 }
 
 export async function getClientSourceOverview(): Promise<ClientSourceOverview> {
@@ -612,6 +686,7 @@ export async function getClientSourceOverview(): Promise<ClientSourceOverview> {
     generatedAt: new Date().toISOString(),
     connectors: publicConnectorStatuses(connections),
     connections: connections.map((connection) => ({
+      id: connection.id,
       provider: connection.provider,
       label: connectorLabels.get(connection.provider) ?? connection.provider,
       accountLabel: connection.accountLabel,
@@ -1484,16 +1559,21 @@ function getSupabaseConfig(): { url: string; key: string } | null {
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 }
 
-async function upsertConnectionRow(row: Record<string, unknown>, config: { url: string; key: string }): Promise<void> {
-  await supabaseRequest(
-    "/rest/v1/client_source_connections?on_conflict=client_id,provider",
+async function upsertConnectionRow(
+  row: Record<string, unknown>,
+  config: { url: string; key: string },
+  onConflict: "client_id,provider" | "client_id,provider,provider_account_id"
+): Promise<{ id?: string }> {
+  const rows = await supabaseRequest<Array<{ id?: string }>>(
+    `/rest/v1/client_source_connections?on_conflict=${encodeURIComponent(onConflict)}&select=id`,
     {
       method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates" },
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
       body: JSON.stringify([row])
     },
     config
   );
+  return rows[0] ?? {};
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: { url: string; key: string }): Promise<T> {
