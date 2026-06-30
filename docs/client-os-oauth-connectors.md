@@ -44,6 +44,14 @@ MONDAY_OAUTH_CLIENT_SECRET=
 
 Use a long random value for `CLIENT_SOURCE_SECRET`, `CLIENT_CONNECTOR_STATE_SECRET`, `TONG_AUTH_SECRET`, and `CRON_SECRET`. Never expose the Supabase service role key to browser code.
 
+The client OS also accepts common deployment aliases when a client project is provisioned from BrainHQ:
+
+- Supabase service role: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_KEY`, or `SUPABASE_SERVICE_ROLE`
+- Google: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`
+- Microsoft: `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` or `MS_CLIENT_ID` / `MS_CLIENT_SECRET`
+- Slack: `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET`
+- Monday.com: `MONDAY_CLIENT_ID` / `MONDAY_CLIENT_SECRET`
+
 Use the same long random value for Tong's `CLIENT_ADMIN_API_TOKEN` and BrainHQ's `CLIENT_OS_ADMIN_TOKEN` if BrainHQ should show live connected-source status for Tong. BrainHQ calls `https://brains-liard.vercel.app/api/client/admin/sources` with that bearer token and receives sanitized connection status only; OAuth access and refresh tokens are never returned.
 
 ## Supabase Setup
