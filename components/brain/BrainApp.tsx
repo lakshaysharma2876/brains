@@ -37,9 +37,9 @@ const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.
 });
 
 const CHAT_MODELS: ChatModel[] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
-const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Tong Guan";
-const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "Tony G";
-const CLIENT_PATH = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_PATH || "/client/tong";
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
+const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "BrainHQ";
+const CLIENT_PATH = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_PATH || "/";
 
 type AppMode = "admin" | "client";
 type ViewMode = "graph" | "datasets" | "cost";

@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const DEFAULT_CLIENT_ID = "tong";
-export const TONG_CLIENT_ID = DEFAULT_CLIENT_ID;
-export const DEFAULT_ASSISTANT_NAME = "Tony G";
+export const DEFAULT_CLIENT_ID = "client";
+export const TONG_CLIENT_ID = "tong";
+export const DEFAULT_ASSISTANT_NAME = "BrainHQ";
 
 export type ClientConnectorId = "gmail" | "google-drive" | "outlook" | "onedrive" | "teams" | "slack" | "monday" | "files";
 export type ConnectorStatus = "connected" | "pending" | "error";
@@ -241,23 +241,31 @@ const CONNECTORS: SourceConnectorDefinition[] = [
 let localState: LocalClientState | null = null;
 
 export function getClientId(): string {
-  return safeSegment(process.env.BRAINHQ_CLIENT_ID ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_ID ?? DEFAULT_CLIENT_ID);
+  return safeSegment(process.env.BRAINHQ_CLIENT_ID ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_ID ?? inferClientIdFromVercelHost() ?? DEFAULT_CLIENT_ID);
 }
 
 export function getClientName(): string {
   return (
     process.env.BRAINHQ_CLIENT_NAME ??
     process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ??
-    (getClientId() === DEFAULT_CLIENT_ID ? "Tong Guan" : titleFromSegment(getClientId()))
+    (getClientId() === TONG_CLIENT_ID ? "Tong Guan" : titleFromSegment(getClientId()))
   );
 }
 
 export function getAssistantFallbackName(): string {
-  return process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? process.env.TONG_ASSISTANT_NAME ?? DEFAULT_ASSISTANT_NAME;
+  if (process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? process.env.TONG_ASSISTANT_NAME) {
+    return process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? process.env.TONG_ASSISTANT_NAME ?? DEFAULT_ASSISTANT_NAME;
+  }
+  const clientId = getClientId();
+  if (clientId === TONG_CLIENT_ID) {
+    return "Tony G";
+  }
+  const firstName = titleFromSegment(clientId).split(/\s+/)[0];
+  return firstName && firstName !== "Client" ? `${firstName} Brain` : DEFAULT_ASSISTANT_NAME;
 }
 
 export function getClientPath(): string {
-  return process.env.BRAINHQ_CLIENT_PATH ?? "/client/tong";
+  return process.env.BRAINHQ_CLIENT_PATH ?? "/";
 }
 
 export function getSourceConnectors(): SourceConnectorDefinition[] {
@@ -1580,6 +1588,13 @@ async function writeLocalState(state: LocalClientState): Promise<void> {
 
 function safeSegment(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || DEFAULT_CLIENT_ID;
+}
+
+function inferClientIdFromVercelHost(): string | null {
+  const rawHost = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL ?? "";
+  const host = rawHost.replace(/^https?:\/\//i, "").split("/")[0]?.replace(/\.vercel\.app$/i, "") ?? "";
+  const candidate = host.replace(/^(brainhq|brains|second-brain)-/i, "");
+  return candidate && candidate !== host ? safeSegment(candidate) : null;
 }
 
 function titleFromSegment(value: string): string {
