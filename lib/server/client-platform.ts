@@ -4,7 +4,7 @@ import { getAssistantFallbackName, getClientId, getClientName } from "./client-o
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
 const DEFAULT_STORAGE_BUCKET = "brainhq-intake";
-const TONG_DEPLOYMENT_URL = "https://brains-liard.vercel.app";
+const TONG_DEPLOYMENT_URL = "https://tong.brainhq.zip";
 const TONG_INITIAL_USED_BYTES = Math.round(30.5 * GIB);
 
 type SupabaseConfig = {
@@ -387,7 +387,7 @@ async function recordTrainingProcessorNotice(config: SupabaseConfig, jobId: stri
 }
 
 function brainHqParentUrl(): string {
-  const value = firstEnv("BRAINHQ_PARENT_APP_URL", "NEXT_PUBLIC_BRAINHQ_PARENT_APP_URL", "BRAINHQ_APP_URL", "NEXT_PUBLIC_APP_URL") ?? "https://brain-hq-psi.vercel.app";
+  const value = firstEnv("BRAINHQ_PARENT_APP_URL", "NEXT_PUBLIC_BRAINHQ_PARENT_APP_URL", "BRAINHQ_APP_URL", "NEXT_PUBLIC_APP_URL") ?? "https://brainhq.zip";
   const trimmed = value.replace(/\/+$/, "");
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
