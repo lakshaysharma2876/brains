@@ -571,7 +571,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             {state && state.stats.chunkCount === 0 ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
                 <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
-                  <div className="mb-2 text-base font-semibold text-mist">Corpus not indexed</div>
+                  <div className="mb-2 text-base font-semibold text-mist">{state.corpus.realEmailCorpusIndexed ? "Visual map pending" : "Corpus not indexed"}</div>
                   <div>{state.corpus.nextStep}</div>
                 </div>
               </div>
