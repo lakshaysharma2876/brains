@@ -570,10 +570,26 @@ async function uploadStorageObject(config: SupabaseConfig, bucket: string, path:
 }
 
 function getSupabaseConfig(): SupabaseConfig | null {
-  const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = firstEnv("CLIENT_SETTINGS_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+  const key = firstEnv(
+    "CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE"
+  );
   const bucket = process.env.BRAINHQ_STORAGE_BUCKET ?? DEFAULT_STORAGE_BUCKET;
   return url && key ? { url: url.replace(/\/$/, ""), key, bucket } : null;
+}
+
+function firstEnv(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: SupabaseConfig): Promise<T> {

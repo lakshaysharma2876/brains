@@ -871,14 +871,36 @@ function readClientId(connector: SourceConnectorDefinition): string | undefined 
   if (!connector.envPrefix) {
     return undefined;
   }
-  return process.env[`${connector.envPrefix}_OAUTH_CLIENT_ID`] ?? process.env[`${connector.envPrefix}_CLIENT_ID`];
+  for (const prefix of connectorEnvPrefixes(connector)) {
+    const value = firstEnv(`${prefix}_OAUTH_CLIENT_ID`, `${prefix}_CLIENT_ID`, `${prefix}_APP_ID`);
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 function readClientSecret(connector: SourceConnectorDefinition): string | undefined {
   if (!connector.envPrefix) {
     return undefined;
   }
-  return process.env[`${connector.envPrefix}_OAUTH_CLIENT_SECRET`] ?? process.env[`${connector.envPrefix}_CLIENT_SECRET`];
+  for (const prefix of connectorEnvPrefixes(connector)) {
+    const value = firstEnv(`${prefix}_OAUTH_CLIENT_SECRET`, `${prefix}_CLIENT_SECRET`, `${prefix}_APP_SECRET`);
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function connectorEnvPrefixes(connector: SourceConnectorDefinition): string[] {
+  if (!connector.envPrefix) {
+    return [];
+  }
+  if (connector.envPrefix === "MICROSOFT") {
+    return ["MICROSOFT", "AZURE", "MS"];
+  }
+  return [connector.envPrefix];
 }
 
 async function readProviderProfile(connector: SourceConnectorDefinition, token: TokenResponse): Promise<{ id: string; label: string }> {
@@ -1606,9 +1628,25 @@ function titleFromSegment(value: string): string {
 }
 
 function getSupabaseConfig(): { url: string; key: string } | null {
-  const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = firstEnv("CLIENT_SETTINGS_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+  const key = firstEnv(
+    "CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE"
+  );
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
+}
+
+function firstEnv(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 async function upsertConnectionRow(
