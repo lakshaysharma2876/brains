@@ -1,12 +1,14 @@
 import type { KnowledgeChunk, KnowledgeDocument, TrainingExample } from "./types";
 
 export function exportFineTuneJsonl(documents: KnowledgeDocument[], trainingExamples: TrainingExample[] = []): string {
+  const assistantName = process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? "the assistant";
+  const clientName = process.env.BRAINHQ_CLIENT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ?? "the user";
   if (trainingExamples.length > 0) {
     return trainingExamples
       .map((example) =>
         JSON.stringify({
           messages: [
-            { role: "system", content: "You are Tong Guan's second brain. Match Tong's writing style while staying grounded in memory." },
+            { role: "system", content: `You are ${assistantName}, ${clientName}'s second brain. Match ${clientName}'s writing style while staying grounded in memory.` },
             { role: "user", content: example.prompt },
             { role: "assistant", content: example.completion }
           ]

@@ -8,7 +8,9 @@ import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
+import { getAssistantFallbackName, getClientId, getClientName } from "@/lib/server/client-os";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
+import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
   BrainIndex,
   GraphEdge,
@@ -23,16 +25,17 @@ import type {
 } from "@/lib/core/types";
 
 export type CorpusIndexStatus = "ready" | "unindexed" | "ephemeral_import";
+export type SourceManifestEntry = { name: string; path: string; bytes: number; note: string };
 
 export interface BrainSnapshot {
   graph: SemanticGraph;
   documents: Array<Pick<KnowledgeDocument, "id" | "title" | "sourceName" | "sourceType" | "createdAt" | "tags">>;
-  sources: typeof tongDatsManifest;
+  sources: SourceManifestEntry[];
   skills: SkillDefinition[];
   styleProfile: StyleProfile | null;
   trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
   corpus: {
-    clientName: "Tong Guan";
+    clientName: string;
     indexStatus: CorpusIndexStatus;
     realEmailCorpusIndexed: boolean;
     privateEmailBytesAvailable: number;
@@ -73,8 +76,11 @@ class BrainStore {
   private styleProfile: StyleProfile | null;
   private trainingExamples: TrainingExample[];
   private readonly vectorStoreId: string | null;
-  private skills: SkillDefinition[] = parseSkillsMarkdown(`# Tong Guan Voice
-Answer in Tong Guan's style only when the real corpus index has sent-email examples. Keep factual claims grounded in retrieved memories.
+  private skills: SkillDefinition[] = parseSkillsMarkdown(`# ${getAssistantFallbackName()} Voice
+${getAssistantFallbackName()} is ${getClientName()}'s private second brain. Be helpful to the client and their team while keeping factual claims grounded in retrieved memories.
+
+## Client Voice
+Answer in ${getClientName()}'s style only when the real corpus index has sent-message examples. Keep factual claims grounded in retrieved memories.
 
 ## Memory Discipline
 If the corpus has not been indexed or no strong source match exists, say that instead of guessing.
@@ -97,7 +103,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
 
   snapshot(): BrainSnapshot {
     const embeddingTokens = this.chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0);
-    const privateEmailBytesAvailable = tongDatsManifest.reduce((sum, source) => sum + source.bytes, 0);
+    const sources = this.sourceManifest();
+    const privateEmailBytesAvailable = sources.reduce((sum, source) => sum + source.bytes, 0);
     const embeddingCost = calculateEmbeddingCost({
       model: "text-embedding-3-small",
       inputTokens: embeddingTokens
@@ -105,6 +112,11 @@ If the corpus has not been indexed or no strong source match exists, say that in
     const realEmailCorpusIndexed = this.indexStatus === "ready" && Boolean(this.index || this.vectorStoreId);
     const indexedDocumentCount = this.index?.corpus.documentCount ?? this.documents.length;
     const indexedChunkCount = this.index?.corpus.chunkCount ?? this.chunks.length;
+    const nextStep = this.index
+      ? "Real corpus index loaded."
+      : this.vectorStoreId
+        ? "Vector memory is connected. The visual map appears after uploaded files or connected sources finish training."
+        : "No source memory is indexed yet. Upload files or connect sources, then run training for this client.";
 
     return {
       graph: this.graph,
@@ -116,12 +128,12 @@ If the corpus has not been indexed or no strong source match exists, say that in
         createdAt,
         tags
       })),
-      sources: tongDatsManifest,
+      sources,
       skills: this.skills,
       styleProfile: this.styleProfile,
       trainingExamples: this.trainingExamples.map(({ id, createdAt, sourceDocumentId }) => ({ id, createdAt, sourceDocumentId })),
       corpus: {
-        clientName: "Tong Guan",
+        clientName: getClientName(),
         indexStatus: this.indexStatus,
         realEmailCorpusIndexed,
         privateEmailBytesAvailable,
@@ -129,9 +141,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
         messageCount: this.index?.corpus.messageCount ?? this.documents.length,
         sentMessageCount: this.index?.corpus.sentMessageCount ?? this.trainingExamples.length,
         embeddingModel: this.index?.corpus.embeddingModel ?? (this.vectorStoreId ? "openai-vector-store" : null),
-        nextStep: realEmailCorpusIndexed
-          ? "Real corpus index loaded."
-          : "Run npm run ingest:tong-guan and provide OPENAI_BRAIN_INDEX_FILE_ID, BRAIN_INDEX_PATH, or BRAIN_INDEX_URL to this deployment."
+        nextStep
       },
       stats: {
         documentCount: indexedDocumentCount,
@@ -148,6 +158,48 @@ If the corpus has not been indexed or no strong source match exists, say that in
         markupRate: 0.3
       }
     };
+  }
+
+  private sourceManifest(): SourceManifestEntry[] {
+    if (this.index?.corpus.sourcePaths?.length) {
+      const label = this.index.corpus.sourceLabel || "Indexed source";
+      return this.index.corpus.sourcePaths.map((sourcePath, index) => ({
+        name: cleanSourceName(sourcePath) || `${label} ${index + 1}`,
+        path: sourcePath,
+        bytes: 0,
+        note: label
+      }));
+    }
+
+    if (this.documents.length > 0) {
+      const grouped = new Map<string, { name: string; path: string; bytes: number; type: SourceType; count: number }>();
+      for (const document of this.documents) {
+        const name = document.sourceName || document.sourceType || "Uploaded memory";
+        const existing =
+          grouped.get(name) ??
+          ({
+            name,
+            path: name,
+            bytes: 0,
+            type: document.sourceType,
+            count: 0
+          } satisfies { name: string; path: string; bytes: number; type: SourceType; count: number });
+        existing.count += 1;
+        grouped.set(name, existing);
+      }
+      return Array.from(grouped.values()).map((source) => ({
+        name: source.name,
+        path: source.path,
+        bytes: source.bytes,
+        note: `${source.count.toLocaleString()} indexed ${source.type} ${source.count === 1 ? "item" : "items"}`
+      }));
+    }
+
+    if (getClientId() === "tong") {
+      return tongDatsManifest.map((source) => ({ ...source }));
+    }
+
+    return [];
   }
 
   import(payload: ImportPayload): { importedDocuments: number; state: BrainSnapshot } {
@@ -172,14 +224,33 @@ If the corpus has not been indexed or no strong source match exists, say that in
     };
   }
 
-  async query(question: string, model: ChatModel = "gpt-5.5") {
+  async query(question: string, model: ChatModel = "gpt-5.5", chatMemory?: ChatMemoryContext) {
+    const chatRecallAnswer = createChatRecallAnswer(question, chatMemory);
+    if (chatRecallAnswer) {
+      return {
+        answer: chatRecallAnswer,
+        citations: [],
+        activatedNodeIds: [],
+        graph: { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] },
+        cost: {
+          model,
+          inputTokens: 0,
+          outputTokens: 0,
+          modelCostUsd: 0,
+          customerCostUsd: 0,
+          markupRate: 0.3
+        }
+      };
+    }
+
     if (this.vectorStoreId) {
       const vectorAnswer = await generateVectorStoreAnswer({
         question,
         vectorStoreId: this.vectorStoreId,
         styleProfile: this.styleProfile,
         skills: this.skills,
-        model
+        model,
+        chatMemory
       });
       if (vectorAnswer) {
         const graph =
@@ -202,7 +273,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
 
     if (this.chunks.length === 0) {
       const answer =
-        "The Tong Guan corpus has not been indexed yet. Run the ingestion pipeline and attach a real brain index before asking memory questions.";
+        `${getClientName()}'s memory has not been indexed yet. Upload files or connect sources, then run training before asking archive questions.`;
       return {
         answer,
         citations: [],
@@ -231,7 +302,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
       citations: response.citations,
       styleProfile: this.styleProfile,
       skills: this.skills,
-      model
+      model,
+      chatMemory
     });
     if (generated) {
       response.answer = generated.answer;
@@ -318,6 +390,10 @@ function getNeighbors(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]) {
     .slice(0, 8);
 }
 
+function cleanSourceName(sourcePath: string): string {
+  return sourcePath.split(/[\\/]/).filter(Boolean).pop() ?? sourcePath;
+}
+
 function createQueryPlaceholder(question: string): GraphNode {
   return {
     id: "query-unindexed",
@@ -333,4 +409,50 @@ function createQueryPlaceholder(question: string): GraphNode {
     activation: 1,
     metadata: { query: question }
   };
+}
+
+function createChatRecallAnswer(question: string, chatMemory: ChatMemoryContext | undefined): string | null {
+  if (!chatMemory || !isChatRecallQuestion(question)) {
+    return null;
+  }
+  const normalizedQuestion = normalizeRecallText(question);
+  const priorUserMessages = chatMemory.recentMessages
+    .filter((message) => message.role === "user")
+    .filter((message) => normalizeRecallText(message.content) !== normalizedQuestion)
+    .filter((message) => message.content.trim())
+    .slice(-6);
+
+  if (priorUserMessages.length === 0) {
+    if (chatMemory.summary.trim()) {
+      return `From chat context, I have this prior conversation summary:\n\n${chatMemory.summary}`;
+    }
+    return "I do not have earlier chat context saved in this conversation yet. Ask a few questions in this chat and I will remember them here.";
+  }
+
+  const latest = priorUserMessages[priorUserMessages.length - 1];
+  const recentLines = priorUserMessages
+    .slice(-5)
+    .map((message, index) => `${index + 1}. ${message.content.replace(/\s+/g, " ").trim()}`)
+    .join("\n");
+
+  return [
+    "From chat context, the most recent thing you asked before this was:",
+    "",
+    `"${latest.content.replace(/\s+/g, " ").trim()}"`,
+    "",
+    priorUserMessages.length > 1 ? `Recent earlier questions I still have in this thread:\n${recentLines}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function isChatRecallQuestion(question: string): boolean {
+  const normalized = question.toLowerCase();
+  const asksForPriorChat = /\b(what|which|remind|remember|recap|summari[sz]e|history)\b/.test(normalized);
+  const mentionsConversation = /\b(ask|asked|say|said|told|chat|conversation|earlier|before|previous|while ago|last time|minutes ago)\b/.test(normalized);
+  return asksForPriorChat && mentionsConversation;
+}
+
+function normalizeRecallText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
 }

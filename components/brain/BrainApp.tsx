@@ -1,13 +1,34 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { BrainCircuit, Database, Download, Network, Settings, Sparkles } from "lucide-react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  MessageSquareText,
+  Moon,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Share2,
+  Sparkles,
+  Sun,
+  X
+} from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
+import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
 import { SourceRail } from "./SourceRail";
 import { StatusBar } from "./StatusBar";
+import type { ChatModel } from "@/lib/core/cost";
+import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
@@ -15,27 +36,233 @@ const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.
   loading: () => <div className="flex h-full items-center justify-center text-sm text-muted">Initializing graph renderer...</div>
 });
 
+const CHAT_MODELS: ChatModel[] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
+const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "BrainHQ";
+const CLIENT_PATH = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_PATH || "/";
+
+type AppMode = "admin" | "client";
+type ViewMode = "graph" | "datasets" | "cost";
+type ThemeMode = "dark" | "light";
+type SimulationThemeId =
+  | "fluid-light"
+  | "crimson-synapse"
+  | "white-orbit"
+  | "bioelectric-reef"
+  | "circular-chord"
+  | "retro-orbital"
+  | "nostromo-terminal"
+  | "vector-iris"
+  | "cinema-chord"
+  | "london-bloom"
+  | "data-cathedral"
+  | "soft-boundary";
+
+const SIMULATION_THEMES: Array<{ id: SimulationThemeId; label: string }> = [
+  { id: "fluid-light", label: "Fluid Web" },
+  { id: "crimson-synapse", label: "Crimson Synapse" },
+  { id: "white-orbit", label: "White Orbit" },
+  { id: "bioelectric-reef", label: "Bioelectric Reef" },
+  { id: "circular-chord", label: "Circular Chord" },
+  { id: "retro-orbital", label: "Retro Orbital" },
+  { id: "nostromo-terminal", label: "Nostromo Terminal" },
+  { id: "vector-iris", label: "Vector Iris" },
+  { id: "cinema-chord", label: "Cinema Chord" },
+  { id: "london-bloom", label: "London Bloom" },
+  { id: "data-cathedral", label: "Data Cathedral" },
+  { id: "soft-boundary", label: "Soft Boundary" }
+];
+
 const initialMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "assistant",
-    content:
-      "No Tong Guan corpus index is loaded yet. I will not answer memory questions until a real brain index is connected."
+    content: `${DEFAULT_ASSISTANT_NAME} is loading ${CLIENT_NAME}'s private memory. Ask about projects, people, decisions, documents, or connected sources.`
   }
 ];
 
-export function BrainApp() {
+type ChatSessionSummary = {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+};
+
+export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [state, setState] = useState<BrainState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [nodeDetail, setNodeDetail] = useState<NodeDetail | null>(null);
   const [activeNodeIds, setActiveNodeIds] = useState<string[]>([]);
   const [skillPanelOpen, setSkillPanelOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [viewMode, setViewMode] = useState<ViewMode>("graph");
+  const [clusterFilter, setClusterFilter] = useState("all");
+  const [queryPending, setQueryPending] = useState(false);
+  const [importPending, setImportPending] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<ChatModel>("gpt-5.5");
+  const [shareCopied, setShareCopied] = useState(false);
+  const [sourceRailOpen, setSourceRailOpen] = useState(true);
+  const [chatExpanded, setChatExpanded] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
+  const [assistantName, setAssistantName] = useState(DEFAULT_ASSISTANT_NAME);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [visualNodesVisible, setVisualNodesVisible] = useState(true);
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
+  const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
+  const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
+  const [chatHistoryError, setChatHistoryError] = useState("");
+  const clientMode = mode === "client";
+  const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
+  const restoredClientStateRef = useRef(false);
+
+  const loadChatSessions = useCallback(async () => {
+    setChatHistoryLoading(true);
+    setChatHistoryError("");
+    try {
+      const response = await fetch("/api/client/chats", { cache: "no-store" });
+      const json = (await response.json().catch(() => null)) as { sessions?: ChatSessionSummary[]; error?: string } | null;
+      if (!response.ok || !json?.sessions) {
+        throw new Error(json?.error ?? "Could not load chat history.");
+      }
+      setChatSessions(json.sessions);
+    } catch (error) {
+      setChatHistoryError(error instanceof Error ? error.message : "Could not load chat history.");
+    } finally {
+      setChatHistoryLoading(false);
+    }
+  }, []);
+
+  const loadChatSession = useCallback(
+    async (sessionId: string, options: { closePanel?: boolean } = {}) => {
+      setChatHistoryLoading(true);
+      setChatHistoryError("");
+      try {
+        const response = await fetch(`/api/client/chats/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+        const json = (await response.json().catch(() => null)) as { messages?: Array<ChatMessage & { createdAt?: string }>; error?: string } | null;
+        if (!response.ok || !json?.messages) {
+          throw new Error(json?.error ?? "Could not load this chat.");
+        }
+        setChatSessionId(sessionId);
+        setMessages(json.messages.length ? json.messages.map((message) => ({ ...message, id: message.id || crypto.randomUUID() })) : [welcomeMessage]);
+        setSelectedNodeId(null);
+        setNodeDetail(null);
+        setActiveNodeIds([]);
+        if (options.closePanel !== false) {
+          setChatHistoryOpen(false);
+        }
+      } catch (error) {
+        setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
+      } finally {
+        setChatHistoryLoading(false);
+      }
+    },
+    [welcomeMessage]
+  );
 
   useEffect(() => {
     void refreshState();
   }, []);
+
+  useEffect(() => {
+    if (restoredClientStateRef.current) {
+      return;
+    }
+    restoredClientStateRef.current = true;
+    const savedTheme = window.localStorage.getItem("tony-g-theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      setThemeMode(savedTheme);
+    }
+    const savedSimulationTheme = window.localStorage.getItem("tony-g-simulation-theme");
+    if (isSimulationThemeId(savedSimulationTheme)) {
+      setSimulationTheme(savedSimulationTheme);
+    }
+    const savedVisualNodes = window.localStorage.getItem("tony-g-visual-nodes-visible");
+    if (savedVisualNodes === "false") {
+      setVisualNodesVisible(false);
+    }
+    const savedChatSessionId = window.localStorage.getItem("tony-g-chat-session-id");
+    if (savedChatSessionId) {
+      setChatSessionId(savedChatSessionId);
+      if (clientMode) {
+        void loadChatSession(savedChatSessionId, { closePanel: false });
+      }
+    }
+    if (clientMode) {
+      void loadChatSessions();
+    }
+  }, [clientMode, loadChatSession, loadChatSessions]);
+
+  useEffect(() => {
+    if (!clientMode) {
+      return;
+    }
+    const savedAssistantName = window.localStorage.getItem("tony-g-assistant-name");
+    if (savedAssistantName) {
+      setAssistantName(savedAssistantName);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("settings")) {
+      setSettingsOpen(true);
+    }
+    void fetch("/api/client/settings", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<{ settings: { assistantName: string } }>) : null))
+      .then((json) => {
+        if (json?.settings.assistantName) {
+          setAssistantName(json.settings.assistantName);
+        }
+      })
+      .catch(() => undefined);
+  }, [clientMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-theme", themeMode);
+  }, [themeMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-simulation-theme", simulationTheme);
+  }, [simulationTheme]);
+
+  useEffect(() => {
+    if (clientMode) {
+      window.localStorage.setItem("tony-g-assistant-name", assistantName);
+    }
+  }, [assistantName, clientMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("tony-g-visual-nodes-visible", String(visualNodesVisible));
+  }, [visualNodesVisible]);
+
+  useEffect(() => {
+    if (chatSessionId) {
+      window.localStorage.setItem("tony-g-chat-session-id", chatSessionId);
+    }
+  }, [chatSessionId]);
+
+  useEffect(() => {
+    if (!state || messages.length !== 1 || messages[0]?.id !== "welcome" || messages[0].content === welcomeMessage.content) {
+      return;
+    }
+    setMessages([welcomeMessage]);
+  }, [messages, state, welcomeMessage]);
+
+  useEffect(() => {
+    if (!state || clusterFilter === "all") {
+      return;
+    }
+    if (!state.graph.clusters.some((cluster) => cluster.id === clusterFilter)) {
+      setClusterFilter("all");
+    }
+  }, [clusterFilter, state]);
+
+  useEffect(() => {
+    if (clientMode && viewMode === "cost") {
+      setViewMode("graph");
+    }
+  }, [clientMode, viewMode]);
 
   const latestCost = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -46,8 +273,15 @@ export function BrainApp() {
     return undefined;
   }, [messages]);
 
+  const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
+  const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
+  const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? [], simulationTheme), [simulationTheme, state?.graph.clusters]);
+
   async function refreshState() {
     const response = await fetch("/api/brain/state", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`Failed to load brain state: ${response.status}`);
+    }
     setState((await response.json()) as BrainState);
   }
 
@@ -57,29 +291,63 @@ export function BrainApp() {
       role: "user",
       content: question
     };
+    const previewNodeIds = pickPreviewNodeIds(question, state?.graph ?? null, clusterFilter);
     setMessages((current) => [...current, userMessage]);
+    setActiveNodeIds(previewNodeIds);
+    setQueryPending(true);
 
-    const response = await fetch("/api/brain/query", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question, model: "gpt-5.5" })
-    });
-    const json = (await response.json()) as QueryResponse;
-    setActiveNodeIds(json.activatedNodeIds);
-    setState((current) => (current ? { ...current, graph: json.graph } : current));
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: json.answer,
-        citations: json.citations,
-        cost: json.cost
+    try {
+      const response = await fetch("/api/brain/query", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          question,
+          model: selectedModel,
+          sessionId: chatSessionId,
+          history: messages.slice(-40).map((message) => ({
+            role: message.role,
+            content: message.content
+          }))
+        })
+      });
+      if (!response.ok) {
+        throw new Error(`Query failed: ${response.status}`);
       }
-    ]);
+      const json = (await response.json()) as QueryResponse;
+      if (json.sessionId) {
+        setChatSessionId(json.sessionId);
+      }
+      if (clientMode) {
+        void loadChatSessions();
+      }
+      setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
+      setState((current) => (current ? { ...current, graph: json.graph } : current));
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: json.answer,
+          citations: json.citations,
+          cost: json.cost
+        }
+      ]);
 
-    if (json.activatedNodeIds[0]) {
-      await handleSelectNode(json.activatedNodeIds[0]);
+      const firstNodeId = json.activatedNodeIds[0] ?? previewNodeIds[0];
+      if (firstNodeId) {
+        await handleSelectNode(firstNodeId);
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: `I could not complete that request. ${error instanceof Error ? error.message : "Unknown error"}`
+        }
+      ]);
+    } finally {
+      setQueryPending(false);
     }
   }
 
@@ -88,26 +356,51 @@ export function BrainApp() {
     const response = await fetch(`/api/brain/node/${encodeURIComponent(nodeId)}`, { cache: "no-store" });
     if (response.ok) {
       setNodeDetail((await response.json()) as NodeDetail);
+    } else {
+      setNodeDetail(null);
     }
   }
 
+  async function handleNewChat() {
+    setMessages([welcomeMessage]);
+    setChatSessionId(null);
+    window.localStorage.removeItem("tony-g-chat-session-id");
+    setSelectedNodeId(null);
+    setNodeDetail(null);
+    setActiveNodeIds([]);
+    await refreshState();
+    if (clientMode) {
+      void loadChatSessions();
+    }
+  }
+
+  async function openChatHistory() {
+    setChatHistoryOpen(true);
+    await loadChatSessions();
+  }
+
   async function handleImport(file: File) {
-    const content = await file.text();
-    const response = await fetch("/api/brain/import", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: file.name, content: content.slice(0, 1_000_000) })
-    });
-    const json = (await response.json()) as { state: BrainState };
-    setState(json.state);
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: `Imported ${file.name} into a temporary in-memory index. Run the offline Tong Guan ingestion job for the real email corpus.`
-      }
-    ]);
+    setImportPending(true);
+    try {
+      const content = await file.text();
+      const response = await fetch("/api/brain/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: file.name, content: content.slice(0, 1_000_000) })
+      });
+      const json = (await response.json()) as { state: BrainState };
+      setState(json.state);
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: `Imported ${file.name} into a temporary in-memory index. Run the offline ingestion job for durable corpus updates.`
+        }
+      ]);
+    } finally {
+      setImportPending(false);
+    }
   }
 
   async function handleSkillsUpdate(markdown: string) {
@@ -120,104 +413,607 @@ export function BrainApp() {
     setState((current) => (current ? { ...current, skills: json.skills } : current));
   }
 
+  async function handleCopyClientLink() {
+    const url = `${window.location.origin}${CLIENT_PATH}`;
+    await navigator.clipboard.writeText(url);
+    setShareCopied(true);
+    window.setTimeout(() => setShareCopied(false), 1800);
+  }
+
   return (
-    <main className="grid h-dvh w-dvw grid-rows-[52px_1fr_72px] overflow-hidden bg-void text-mist">
+    <main
+      data-theme={themeMode}
+      className={[
+        "brain-shell grid h-dvh w-dvw overflow-hidden bg-void text-mist",
+        clientMode ? "grid-rows-[52px_1fr]" : "grid-rows-[52px_1fr_104px]"
+      ].join(" ")}
+    >
       <header className="flex items-center justify-between border-b border-line bg-black/70 px-3 backdrop-blur-xl">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-white/5">
-            <BrainCircuit className="h-5 w-5 text-bio" />
+          <button
+            aria-label={sourceRailOpen ? "Hide sources" : "Show sources"}
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist md:flex"
+            onClick={() => setSourceRailOpen((current) => !current)}
+            type="button"
+          >
+            {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+          </button>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber/45 bg-black shadow-[0_0_18px_rgba(255,168,43,0.18)]">
+            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={36} height={36} className="h-full w-full object-cover" priority />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">Second Brain</div>
-            <div className="hidden truncate text-[11px] text-muted sm:block">Misty Interactive Studios Inc / Tong Dats</div>
+            <div className="truncate text-sm font-semibold">BrainHQ</div>
+            <div className="hidden truncate text-[11px] text-muted sm:block">
+              {clientMode ? `${assistantName} / ${CLIENT_NAME}'s Second Brain` : "Misty Interactive Studios Inc"}
+            </div>
           </div>
         </div>
         <nav className="hidden items-center gap-1 text-xs text-muted md:flex">
-          <TopNavItem active icon={<Network className="h-4 w-4" />} label="Graph" />
-          <TopNavItem icon={<Database className="h-4 w-4" />} label="Datasets" />
-          <TopNavItem icon={<Sparkles className="h-4 w-4" />} label="Cost" />
-          <button
-            className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
-            onClick={() => setSkillPanelOpen(true)}
-          >
-            <Settings className="h-4 w-4" />
-            Skills
-          </button>
+          <TopNavItem active={viewMode === "graph"} icon={<Network className="h-4 w-4" />} label="Graph" onClick={() => setViewMode("graph")} />
+          {clientMode ? null : <TopNavItem active={viewMode === "datasets"} icon={<Database className="h-4 w-4" />} label="Datasets" onClick={() => setViewMode("datasets")} />}
+          {clientMode ? null : (
+            <TopNavItem active={viewMode === "cost"} icon={<Sparkles className="h-4 w-4" />} label="Cost" onClick={() => setViewMode("cost")} />
+          )}
+          {clientMode ? (
+            <button
+              className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
+              onClick={() => setSettingsOpen(true)}
+              type="button"
+            >
+              <Settings className="h-4 w-4" />
+              Settings
+            </button>
+          ) : (
+            <button
+              className="ml-2 flex h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-mist hover:border-bio/40"
+              onClick={() => setSkillPanelOpen(true)}
+            >
+              <Settings className="h-4 w-4" />
+              Skills
+            </button>
+          )}
         </nav>
         <div className="flex shrink-0 items-center gap-2">
-          <select className="h-8 w-[106px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none">
-            <option>gpt-5.5</option>
-            <option>gpt-5.4</option>
-            <option>gpt-5.4 mini</option>
-          </select>
-          <a
-            href="/api/brain/export?format=rag"
-            className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-cyan/40 sm:flex"
+          {clientMode ? (
+            <button
+              aria-label="Open settings"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist md:hidden"
+              onClick={() => setSettingsOpen(true)}
+              type="button"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          ) : null}
+          <button
+            aria-label={themeMode === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/[0.04] text-muted hover:border-amber/50 hover:text-mist"
+            onClick={() => setThemeMode((current) => (current === "dark" ? "light" : "dark"))}
+            type="button"
           >
-            <Download className="h-4 w-4" />
-            Export
-          </a>
+            {themeMode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          {clientMode ? (
+            <button
+              aria-label={visualNodesVisible ? "Hide visual nodes" : "Show visual nodes"}
+              className="flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-line bg-white/[0.04] text-xs text-mist hover:border-cyan/40 lg:w-auto lg:px-3"
+              onClick={() => setVisualNodesVisible((current) => !current)}
+              type="button"
+            >
+              {visualNodesVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              <span className="hidden lg:inline">{visualNodesVisible ? "Hide visual nodes" : "Show visual nodes"}</span>
+            </button>
+          ) : null}
+          <select
+            aria-label="Simulation theme"
+            className="h-8 w-[124px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none sm:w-[166px]"
+            value={simulationTheme}
+            onChange={(event) => setSimulationTheme(event.target.value as SimulationThemeId)}
+          >
+            {SIMULATION_THEMES.map((theme) => (
+              <option key={theme.id} value={theme.id}>
+                {theme.label}
+              </option>
+            ))}
+          </select>
+          {clientMode ? null : (
+            <button
+              className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-bio/40 lg:flex"
+              onClick={() => void handleCopyClientLink()}
+              type="button"
+            >
+              {shareCopied ? <Check className="h-4 w-4 text-bio" /> : <Share2 className="h-4 w-4" />}
+              {shareCopied ? "Copied" : "Client link"}
+            </button>
+          )}
+          {clientMode ? null : (
+            <select
+              className="h-8 w-[116px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none"
+              value={selectedModel}
+              onChange={(event) => setSelectedModel(event.target.value as ChatModel)}
+            >
+              {CHAT_MODELS.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+            </select>
+          )}
+          {clientMode ? null : (
+            <a
+              href="/api/brain/export?format=rag"
+              className="hidden h-8 items-center gap-2 rounded-md border border-line bg-white/[0.04] px-3 text-xs text-mist hover:border-cyan/40 sm:flex"
+            >
+              <Download className="h-4 w-4" />
+              Export
+            </a>
+          )}
         </div>
       </header>
 
-      <section className="brain-workspace min-h-0">
-        <SourceRail state={state} onImport={(file) => startTransition(() => void handleImport(file))} pending={isPending} />
-        <section className="relative min-h-0 overflow-hidden border-x border-line bg-black">
-          <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
-            <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
-              {state
-                ? `${state.stats.visualNodeCount.toLocaleString()} visual nodes / ${state.stats.chunkCount.toLocaleString()} embedded chunks`
-                : "Loading graph"}
-            </div>
-            <button className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-mist backdrop-blur-xl">3D</button>
-          </div>
-          {state && state.stats.chunkCount === 0 ? (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
-              <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
-                <div className="mb-2 text-base font-semibold text-mist">Corpus not indexed</div>
-                <div>{state.corpus.nextStep}</div>
+      <section
+        className={[
+          "brain-workspace min-h-0",
+          sourceRailOpen ? "" : "source-collapsed",
+          chatExpanded ? "chat-expanded" : "",
+          visualNodesVisible ? "" : "visual-hidden"
+        ].join(" ")}
+      >
+        <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
+        {visualNodesVisible ? (
+          <section className="brain-graph-stage relative min-h-0 overflow-hidden border-x border-line bg-black">
+            <GraphChrome
+              state={state}
+              clusterFilter={clusterFilter}
+              clusterColors={clusterColors}
+              onClusterFilter={setClusterFilter}
+              processing={queryPending}
+            />
+            {state && state.stats.chunkCount === 0 ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
+                <div className="max-w-md rounded-md border border-line bg-black/75 p-5 text-sm text-muted backdrop-blur-xl">
+                  <div className="mb-2 text-base font-semibold text-mist">{state.corpus.realEmailCorpusIndexed ? "Visual map pending" : "Corpus not indexed"}</div>
+                  <div>{state.corpus.nextStep}</div>
+                </div>
               </div>
-            </div>
-          ) : null}
-          <BrainGraph
-            graph={state?.graph ?? null}
-            activeNodeIds={activeNodeIds}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+            ) : null}
+            <BrainGraph
+              graph={visibleGraph}
+              activeNodeIds={visibleActiveNodeIds}
+              selectedNodeId={selectedNodeId}
+              processing={queryPending}
+              themeMode={themeMode}
+              simulationTheme={simulationTheme}
+              clusterColors={clusterColors}
+              onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+            />
+            {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
+          </section>
+        ) : null}
+        <aside className="brain-side flex min-h-0 flex-col border-l border-line bg-panel/95">
+          <ChatPanel
+            assistantName={clientMode ? assistantName : "Second Brain"}
+            expanded={chatExpanded}
+            messages={messages}
+            onExpandedChange={setChatExpanded}
+            pending={queryPending}
+            historyCount={chatSessions.length}
+            onOpenHistory={() => void openChatHistory()}
+            onSubmit={(question) => void handleQuery(question)}
+            onNewChat={() => void handleNewChat()}
           />
-          <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-black/65 px-4 py-2 text-[11px] text-muted backdrop-blur-xl md:block">
-            Relevance: <span className="text-cyan">cyan</span> / Activity: <span className="text-bio">green</span> / Cost:
-            <span className="text-amber"> 30% markup</span>
-          </div>
-        </section>
-        <aside className="brain-side min-h-0 border-l border-line bg-panel/95">
-          <ChatPanel messages={messages} pending={isPending} onSubmit={(question) => startTransition(() => void handleQuery(question))} />
-          <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} />
+          {chatExpanded ? null : <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />}
         </aside>
       </section>
 
-      <StatusBar state={state} latestCost={latestCost} />
+      {clientMode ? null : <StatusBar state={state} latestCost={latestCost} model={selectedModel} showCost showModel />}
       {skillPanelOpen ? (
         <SkillManager
           skills={state?.skills ?? []}
           onClose={() => setSkillPanelOpen(false)}
-          onSave={(markdown) => startTransition(() => void handleSkillsUpdate(markdown))}
+          onSave={(markdown) => void handleSkillsUpdate(markdown)}
+        />
+      ) : null}
+      {settingsOpen && clientMode ? (
+        <ClientSettingsPanel
+          assistantName={assistantName}
+          onAssistantNameChange={setAssistantName}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
+      {chatHistoryOpen && clientMode ? (
+        <ChatHistoryPanel
+          activeSessionId={chatSessionId}
+          error={chatHistoryError}
+          loading={chatHistoryLoading}
+          sessions={chatSessions}
+          onClose={() => setChatHistoryOpen(false)}
+          onLoad={(sessionId) => void loadChatSession(sessionId)}
+          onRefresh={() => void loadChatSessions()}
         />
       ) : null}
     </main>
   );
 }
 
-function TopNavItem({ icon, label, active = false }: { icon: React.ReactNode; label: string; active?: boolean }) {
+function ChatHistoryPanel({
+  activeSessionId,
+  error,
+  loading,
+  sessions,
+  onClose,
+  onLoad,
+  onRefresh
+}: {
+  activeSessionId: string | null;
+  error: string;
+  loading: boolean;
+  sessions: ChatSessionSummary[];
+  onClose: () => void;
+  onLoad: (sessionId: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="client-settings-backdrop" role="presentation">
+      <section aria-label="Chat history" className="client-history-panel">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-mist">
+              <MessageSquareText className="h-4 w-4 text-amber" />
+              Chat history
+            </div>
+            <div className="mt-1 text-xs text-muted">Return to previous conversations.</div>
+          </div>
+          <button
+            aria-label="Close chat history"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+            onClick={onClose}
+            type="button"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <span className="text-xs text-muted">{sessions.length.toLocaleString()} saved chats</span>
+            <button className="h-8 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist" disabled={loading} onClick={onRefresh} type="button">
+              {loading ? "Loading..." : "Refresh"}
+            </button>
+          </div>
+          {error ? <div className="mb-3 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-xs text-red-100">{error}</div> : null}
+          {loading && sessions.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-md border border-line bg-black/25 p-3 text-xs text-muted">
+              <Loader2 className="h-4 w-4 animate-spin text-amber" />
+              Loading chats...
+            </div>
+          ) : null}
+          <div className="space-y-2">
+            {sessions.map((session) => (
+              <button
+                key={session.id}
+                className={[
+                  "w-full rounded-md border p-3 text-left text-xs",
+                  session.id === activeSessionId ? "border-amber/55 bg-amber/12 text-mist" : "border-line bg-black/20 text-muted hover:border-white/20 hover:text-mist"
+                ].join(" ")}
+                onClick={() => onLoad(session.id)}
+                type="button"
+              >
+                <span className="block truncate text-sm font-semibold">{session.title || "New conversation"}</span>
+                {session.summary ? <span className="mt-1 line-clamp-2 block leading-5">{session.summary}</span> : null}
+                <span className="mt-2 block text-[11px] text-muted">{new Date(session.lastMessageAt).toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+          {!loading && sessions.length === 0 ? <div className="rounded-md border border-line bg-black/20 p-4 text-sm text-muted">No saved chats yet.</div> : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TopNavItem({
+  icon,
+  label,
+  active,
+  onClick
+}: {
+  icon: React.ReactNode;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       className={[
         "flex h-9 items-center gap-2 border-b px-3",
         active ? "border-bio text-mist" : "border-transparent hover:border-white/20 hover:text-mist"
       ].join(" ")}
+      onClick={onClick}
+      type="button"
     >
       {icon}
       {label}
     </button>
   );
+}
+
+function GraphChrome({
+  state,
+  clusterFilter,
+  clusterColors,
+  onClusterFilter,
+  processing
+}: {
+  state: BrainState | null;
+  clusterFilter: string;
+  clusterColors: Record<string, string>;
+  onClusterFilter: (clusterId: string) => void;
+  processing: boolean;
+}) {
+  const clusters = state?.graph.clusters ?? [];
+  return (
+    <div className="absolute left-4 right-4 top-4 z-10 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-muted backdrop-blur-xl">
+          {state ? `${state.stats.clusterCount} clusters / ${state.stats.chunkCount.toLocaleString()} memories` : "Loading"}
+        </div>
+        {processing ? <div className="rounded-md border border-line bg-black/70 px-3 py-2 text-xs text-bio backdrop-blur-xl">Searching</div> : null}
+      </div>
+      <div className="thin-scrollbar flex max-w-full gap-2 overflow-x-auto rounded-md border border-line bg-black/55 p-1 backdrop-blur-xl">
+        <FilterChip active={clusterFilter === "all"} label="All clusters" count={state?.stats.clusterCount ?? 0} onClick={() => onClusterFilter("all")} />
+        {clusters.map((cluster) => (
+          <FilterChip
+            key={cluster.id}
+            active={clusterFilter === cluster.id}
+            label={cluster.label}
+            count={cluster.nodeIds.length}
+            color={clusterColors[cluster.id] ?? cluster.color}
+            onClick={() => onClusterFilter(cluster.id)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FilterChip({
+  active,
+  label,
+  count,
+  color,
+  onClick
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  color?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={[
+        "flex h-8 shrink-0 items-center gap-2 rounded px-2.5 text-xs",
+        active ? "bg-white/[0.1] text-mist" : "text-muted hover:bg-white/[0.05] hover:text-mist"
+      ].join(" ")}
+      onClick={onClick}
+      type="button"
+    >
+      <span className="h-2 w-2 rounded-full" style={{ background: color ?? "#72ff6a" }} />
+      <span>{label}</span>
+      <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">{count.toLocaleString()}</span>
+    </button>
+  );
+}
+
+function InsightPanel({ mode, state, latestCost }: { mode: Exclude<ViewMode, "graph">; state: BrainState | null; latestCost?: ChatMessage["cost"] }) {
+  return (
+    <div className="absolute left-4 top-[112px] z-20 max-h-[calc(100%-150px)] w-[min(520px,calc(100%-32px))] overflow-hidden rounded-md border border-line bg-panel/98 shadow-glow backdrop-blur-xl">
+      <div className="border-b border-line px-4 py-3">
+        <div className="text-sm font-semibold text-mist">{mode === "datasets" ? "Datasets" : "Cost"}</div>
+        <div className="text-xs text-muted">
+          {mode === "datasets" ? "Real source files, visual sample, and cluster labels." : "Estimated query usage and model pricing."}
+        </div>
+      </div>
+      <div className="thin-scrollbar max-h-[520px] overflow-auto p-4">
+        {mode === "datasets" ? <DatasetsView state={state} /> : <CostView state={state} latestCost={latestCost} />}
+      </div>
+    </div>
+  );
+}
+
+function DatasetsView({ state }: { state: BrainState | null }) {
+  if (!state) {
+    return <div className="text-sm text-muted">Loading corpus metadata...</div>;
+  }
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <Metric label="Messages" value={state.corpus.messageCount.toLocaleString()} />
+        <Metric label="Sent examples" value={state.corpus.sentMessageCount.toLocaleString()} />
+        <Metric label="Embedded chunks" value={state.stats.chunkCount.toLocaleString()} />
+        <Metric label="Visual nodes" value={state.stats.visualNodeCount.toLocaleString()} />
+      </div>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Clusters</div>
+        <div className="grid gap-2">
+          {state.graph.clusters.map((cluster) => (
+            <div key={cluster.id} className="flex items-center justify-between rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: cluster.color }} />
+                <span className="truncate text-mist">{cluster.label}</span>
+              </div>
+              <span className="text-muted">{cluster.nodeIds.length.toLocaleString()} nodes</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Source files</div>
+        <div className="space-y-2">
+          {state.sources.map((source) => (
+            <div key={source.name} className="rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="flex items-center justify-between gap-3 text-mist">
+                <span>{source.name}</span>
+                <span className="text-muted">{formatBytes(source.bytes)}</span>
+              </div>
+              <div className="mt-1 line-clamp-2 text-muted">{source.path}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CostView({ state, latestCost }: { state: BrainState | null; latestCost?: ChatMessage["cost"] }) {
+  const pricing = readChatPricing(state);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <Metric label="Latest estimate" value={latestCost ? `$${latestCost.customerCostUsd.toFixed(5)}` : "$0.00000"} />
+        <Metric label="Model" value={latestCost?.model ?? "Waiting"} />
+        <Metric label="Input tokens" value={latestCost ? latestCost.inputTokens.toLocaleString() : "0"} />
+        <Metric label="Output tokens" value={latestCost ? latestCost.outputTokens.toLocaleString() : "0"} />
+      </div>
+      <div className="rounded-md border border-amber/20 bg-amber/[0.09] p-3 text-xs leading-5 text-mist">
+        Query estimates are calculated from the token usage returned by the selected AI model.
+      </div>
+      <section>
+        <div className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-muted">Model pricing</div>
+        <div className="space-y-2">
+          {pricing.map(([model, price]) => (
+            <div key={model} className="rounded-md border border-line bg-black/35 p-2 text-xs">
+              <div className="font-medium text-mist">{model}</div>
+              <div className="mt-1 grid grid-cols-2 gap-2 text-muted">
+                <span>Input: ${price.inputPerMillion}/1M</span>
+                <span>Output: ${price.outputPerMillion}/1M</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-line bg-black/35 p-3">
+      <div className="text-[10px] uppercase tracking-[0.08em] text-muted">{label}</div>
+      <div className="mt-1 truncate text-sm font-semibold text-mist">{value}</div>
+    </div>
+  );
+}
+
+function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantName: string): ChatMessage {
+  return {
+    id: "welcome",
+    role: "assistant",
+    content: state.corpus.realEmailCorpusIndexed
+      ? clientMode
+        ? `Hi, I'm ${assistantName} inside BrainHQ, ${CLIENT_NAME}'s second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed memories, keep this chat in context, and show the source bubbles behind each answer.`
+        : `${CLIENT_NAME}'s memory is online with ${state.corpus.messageCount.toLocaleString()} indexed messages and ${state.stats.chunkCount.toLocaleString()} chunks. Ask about decisions, projects, people, operations, finance, travel, or legal context.`
+      : `${assistantName} does not have the indexed memory loaded yet.`
+  };
+}
+
+function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: string): SemanticGraph | ActivatedGraph | null {
+  if (!graph || clusterId === "all") {
+    return graph;
+  }
+  const nodes = graph.nodes.filter((node) => node.clusterId === clusterId);
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const queryNode = hasQueryNode(graph) ? graph.queryNode : undefined;
+  const edges = graph.edges.filter((edge) => {
+    const sourceVisible = nodeIds.has(edge.source) || edge.source === queryNode?.id;
+    const targetVisible = nodeIds.has(edge.target) || edge.target === queryNode?.id;
+    return sourceVisible && targetVisible;
+  });
+  const clusters = graph.clusters.filter((cluster) => cluster.id === clusterId);
+  if (hasQueryNode(graph)) {
+    return {
+      ...graph,
+      nodes,
+      edges,
+      clusters,
+      activeNodeIds: graph.activeNodeIds.filter((nodeId) => nodeIds.has(nodeId))
+    };
+  }
+  return { ...graph, nodes, edges, clusters };
+}
+
+function filterActiveNodeIds(activeNodeIds: string[], graph: SemanticGraph | ActivatedGraph | null): string[] {
+  if (!graph) {
+    return activeNodeIds;
+  }
+  const visibleIds = new Set(graph.nodes.map((node) => node.id));
+  return activeNodeIds.filter((nodeId) => visibleIds.has(nodeId));
+}
+
+function pickPreviewNodeIds(question: string, graph: SemanticGraph | ActivatedGraph | null, clusterFilter: string): string[] {
+  if (!graph) {
+    return [];
+  }
+  const tokens = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2);
+  const nodes = graph.nodes.filter((node) => clusterFilter === "all" || node.clusterId === clusterFilter);
+  const scored = nodes
+    .map((node) => {
+      const haystack = `${node.label} ${node.clusterId} ${node.sourceName ?? ""} ${String(node.metadata.text ?? "")} ${String(node.metadata.tags ?? "")}`.toLowerCase();
+      const lexicalScore = tokens.reduce((score, token) => score + (haystack.includes(token) ? 1 : 0), 0);
+      return { node, score: lexicalScore * 1000 + node.importance };
+    })
+    .sort((left, right) => right.score - left.score);
+  return scored.slice(0, 18).map(({ node }) => node.id);
+}
+
+function hasQueryNode(graph: SemanticGraph | ActivatedGraph): graph is ActivatedGraph {
+  return "queryNode" in graph && Boolean(graph.queryNode);
+}
+
+const SIMULATION_CLUSTER_COLORS: Record<SimulationThemeId, readonly string[]> = {
+  "fluid-light": ["#1f8f86", "#ca7a2a", "#5370c6", "#d2a83e", "#7b9650", "#c54f33", "#7d6ca8", "#5f7782", "#a05d8a", "#3e8cbd"],
+  "crimson-synapse": ["#ff4d55", "#f0d5cb", "#ff7a66", "#c52032", "#ffe3d9", "#a81d2d", "#e35b63", "#f7afa0", "#cf2f3c", "#fff4ee"],
+  "white-orbit": ["#ffffff", "#ff2335", "#d8d8d8", "#0c0c0c", "#f4f4f4", "#b90c1a", "#8d8d8d", "#fefefe", "#e72c38", "#cfcfcf"],
+  "bioelectric-reef": ["#42f4ff", "#ff5fc8", "#8dff68", "#ffd953", "#2a8cff", "#f4f7ff", "#00c49a", "#ff915e", "#b880ff", "#38ffc2"],
+  "circular-chord": ["#9d62ff", "#ff9d1b", "#26d7ff", "#f23c9f", "#6de25b", "#f6da4b", "#3f67ff", "#ff6142", "#20d0a3", "#b154ff"],
+  "retro-orbital": ["#48f4d6", "#ff8c9a", "#f0e6a6", "#30a5ff", "#7cff67", "#d667ff", "#f56a60", "#bff7e8", "#9ca7ff", "#ecb562"],
+  "nostromo-terminal": ["#37ff9a", "#ff4b5f", "#9affd1", "#1fd179", "#ff886b", "#b4ffd4", "#00ba70", "#ff3148", "#6cffa8", "#e3fff1"],
+  "vector-iris": ["#52ffd1", "#e8f7ed", "#8ef7ff", "#49c98f", "#b7ffee", "#6ef5a8", "#d6fff5", "#38d3ff", "#7affcc", "#ffffff"],
+  "cinema-chord": ["#ff6b31", "#19d2ff", "#f4c542", "#f22f56", "#7a5cff", "#2fdf75", "#ff9a22", "#3fd6c5", "#f252a9", "#dce1e8"],
+  "london-bloom": ["#8ad7e8", "#f7d9c8", "#b9efe2", "#c7d9ff", "#f9f1da", "#9cc9d6", "#d7f7e8", "#f4c7d8", "#95bdec", "#fff7e6"],
+  "data-cathedral": ["#00a9ff", "#f5c84b", "#ff2a3c", "#1bcf72", "#ffffff", "#2b6cff", "#f47820", "#20e7ff", "#b8c2d6", "#e82878"],
+  "soft-boundary": ["#ff584c", "#1f8fff", "#159447", "#f2c400", "#ff8bc4", "#35b9ff", "#2da95f", "#ff6b5f", "#62aaff", "#f1a900"]
+} as const;
+
+function createClusterColorMap(clusters: BrainState["graph"]["clusters"], simulationTheme: SimulationThemeId): Record<string, string> {
+  const colors = SIMULATION_CLUSTER_COLORS[simulationTheme] ?? SIMULATION_CLUSTER_COLORS["fluid-light"];
+  return Object.fromEntries(clusters.map((cluster, index) => [cluster.id, colors[index % colors.length]]));
+}
+
+function isSimulationThemeId(value: string | null): value is SimulationThemeId {
+  return SIMULATION_THEMES.some((theme) => theme.id === value);
+}
+
+function readChatPricing(state: BrainState | null): Array<[string, { inputPerMillion: number; outputPerMillion: number }]> {
+  const chat = state?.pricing && typeof state.pricing === "object" ? (state.pricing as { chat?: unknown }).chat : undefined;
+  if (!chat || typeof chat !== "object") {
+    return [];
+  }
+  return Object.entries(chat as Record<string, { inputPerMillion?: number; outputPerMillion?: number }>)
+    .filter((entry): entry is [string, { inputPerMillion: number; outputPerMillion: number }] => {
+      const price = entry[1];
+      return typeof price.inputPerMillion === "number" && typeof price.outputPerMillion === "number";
+    });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) {
+    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  }
+  if (bytes >= 1_000_000) {
+    return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  }
+  return `${bytes} B`;
 }

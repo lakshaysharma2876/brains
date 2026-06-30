@@ -9,15 +9,15 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        void: "#050607",
-        graphite: "#0b0f10",
-        panel: "#101516",
-        line: "rgba(230, 241, 238, 0.12)",
-        mist: "#e7efea",
-        muted: "#7d8a86",
-        cyan: "#33f5ff",
-        bio: "#72ff6a",
-        amber: "#f0c060"
+        void: "rgb(var(--color-void) / <alpha-value>)",
+        graphite: "rgb(var(--color-graphite) / <alpha-value>)",
+        panel: "rgb(var(--color-panel) / <alpha-value>)",
+        line: "var(--color-line)",
+        mist: "rgb(var(--color-mist) / <alpha-value>)",
+        muted: "rgb(var(--color-muted) / <alpha-value>)",
+        cyan: "rgb(var(--color-cyan) / <alpha-value>)",
+        bio: "rgb(var(--color-bio) / <alpha-value>)",
+        amber: "rgb(var(--color-amber) / <alpha-value>)"
       },
       fontFamily: {
         sans: ["var(--font-geist-sans)", "Inter", "ui-sans-serif", "system-ui"]

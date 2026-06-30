@@ -18,7 +18,7 @@ export interface BrainState {
   styleProfile: StyleProfile | null;
   trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
   corpus: {
-    clientName: "Tong Guan";
+    clientName: string;
     indexStatus: "ready" | "unindexed" | "ephemeral_import";
     realEmailCorpusIndexed: boolean;
     privateEmailBytesAvailable: number;
@@ -59,6 +59,7 @@ export interface QueryResponse {
   activatedNodeIds: string[];
   graph: ActivatedGraph;
   cost: CostEstimate;
+  sessionId?: string;
 }
 
 export interface NodeDetail {

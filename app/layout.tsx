@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+const clientName = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || process.env.BRAINHQ_CLIENT_NAME || "Client";
+
 export const metadata: Metadata = {
-  title: "Second Brain | Misty Interactive Studios",
-  description: "A 3D vector knowledge-base and AI memory platform for teams."
+  title: `BrainHQ | ${clientName}`,
+  description: `BrainHQ private AI memory and source-backed knowledge graph for ${clientName}.`
 };
 
 export const viewport: Viewport = {

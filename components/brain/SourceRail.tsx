@@ -1,12 +1,33 @@
 "use client";
 
-import { ChangeEvent, useMemo, useRef } from "react";
+import { ChangeEvent, useMemo, useRef, useState } from "react";
 import { FileArchive, FileText, Inbox, Plus, Search, Tags, Upload } from "lucide-react";
 import type { BrainState } from "./types";
 
-export function SourceRail({ state, onImport, pending }: { state: BrainState | null; onImport: (file: File) => void; pending: boolean }) {
+export function SourceRail({
+  state,
+  onImport,
+  pending,
+  readOnly = false
+}: {
+  state: BrainState | null;
+  onImport: (file: File) => void;
+  pending: boolean;
+  readOnly?: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const tagCounts = useMemo(() => countTags(state), [state]);
+  const sources = useMemo(
+    () => (state?.sources ?? []).filter((source) => matchesQuery(`${source.name} ${source.note} ${source.path}`, query)),
+    [query, state?.sources]
+  );
+  const sourceGroupTitle = useMemo(() => sourceGroupLabel(state?.sources ?? []), [state?.sources]);
+  const documents = useMemo(
+    () => (state?.documents ?? []).filter((document) => matchesQuery(`${document.title} ${document.sourceName} ${document.tags.join(" ")}`, query)),
+    [query, state?.documents]
+  );
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -22,36 +43,52 @@ export function SourceRail({ state, onImport, pending }: { state: BrainState | n
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <span className="text-[11px] font-medium uppercase text-muted">Sources</span>
           <div className="flex gap-2">
-            <button className="text-muted hover:text-mist" onClick={() => inputRef.current?.click()} aria-label="Add source">
-              <Plus className="h-4 w-4" />
-            </button>
-            <button className="text-muted hover:text-mist" aria-label="Search sources">
+            {readOnly ? null : (
+              <button className="text-muted hover:text-mist" onClick={() => inputRef.current?.click()} aria-label="Add source">
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
+            <button className="text-muted hover:text-mist" aria-label="Search sources" onClick={() => setSearchOpen((current) => !current)}>
               <Search className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <button
-          className="mx-4 mt-4 flex min-h-24 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] px-3 text-center text-xs text-muted hover:border-cyan/50 hover:text-mist"
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload className="h-5 w-5" />
-          <span>{pending ? "Indexing import..." : "Drop or import .mbox, .zip, .pdf, .docx, .txt, images"}</span>
-        </button>
+        {searchOpen ? (
+          <div className="border-b border-line p-3">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search sources, titles, tags..."
+              className="h-9 w-full rounded-md border border-line bg-black/30 px-3 text-xs text-mist outline-none focus:border-cyan/50"
+            />
+          </div>
+        ) : null}
+
+        {readOnly ? null : (
+          <button
+            className="mx-4 mt-4 flex min-h-24 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] px-3 text-center text-xs text-muted hover:border-cyan/50 hover:text-mist"
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload className="h-5 w-5" />
+            <span>{pending ? "Indexing import..." : "Drop or import .mbox, .zip, .pdf, .docx, .txt, images"}</span>
+          </button>
+        )}
         <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto px-3 py-4">
-          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Tong Guan Gmail Export" count={state?.sources.length ?? 0} active>
-            {(state?.sources ?? []).map((source) => (
-              <SourceRow key={source.name} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
+          <SourceGroup icon={<Inbox className="h-4 w-4" />} title={sourceGroupTitle} count={sources.length} active={sources.length > 0}>
+            {sources.map((source) => (
+              <SourceRow key={`${source.path}:${source.name}`} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
             ))}
+            {state && sources.length === 0 ? <EmptyRow label={query ? "No matching uploaded sources" : "No uploaded sources indexed yet"} /> : null}
           </SourceGroup>
 
-          <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={state?.documents.length ?? 0}>
-            {(state?.documents ?? []).slice(0, 8).map((document) => (
+          <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={documents.length}>
+            {documents.slice(0, 10).map((document) => (
               <SourceRow key={document.id} icon={<FileText className="h-4 w-4" />} label={document.title} meta={document.sourceType} />
             ))}
-            {state && state.documents.length === 0 ? <EmptyRow label="No corpus index loaded" /> : null}
+            {state && documents.length === 0 ? <EmptyRow label={query ? "No matching indexed documents" : "No corpus index loaded"} /> : null}
           </SourceGroup>
 
           <div className="mt-5 border-t border-line pt-4">
@@ -75,8 +112,13 @@ export function SourceRail({ state, onImport, pending }: { state: BrainState | n
         </div>
 
         <div className="border-t border-line px-4 py-3 text-xs text-muted">
-          <div className="font-semibold text-mist">{state?.corpus.realEmailCorpusIndexed ? "Real corpus indexed" : "Corpus not indexed"}</div>
-          <div>{state?.corpus.embeddingModel ?? "No embedding index loaded"}</div>
+          <a className="font-semibold text-mist hover:text-amber" href="https://themisty.com" rel="noreferrer" target="_blank">
+            Developed by The Misty
+          </a>
+          <div>Copyright 2026 Krishna Gupta. All rights reserved.</div>
+          <a className="mt-1 inline-flex rounded border border-line px-2 py-1 text-[11px] text-muted hover:border-amber/50 hover:text-mist" href="mailto:krishna@themisty.com">
+            Contact
+          </a>
         </div>
       </div>
     </aside>
@@ -137,7 +179,31 @@ function countTags(state: BrainState | null): Array<[string, number]> {
   return Array.from(counts.entries()).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
 }
 
+function matchesQuery(value: string, query: string): boolean {
+  return !query.trim() || value.toLowerCase().includes(query.trim().toLowerCase());
+}
+
+function sourceGroupLabel(sources: Array<{ name: string; path: string; note: string }>): string {
+  if (sources.length === 0) {
+    return "Uploaded sources";
+  }
+  const text = sources.map((source) => `${source.name} ${source.path} ${source.note}`).join(" ").toLowerCase();
+  if (text.includes("whatsapp")) {
+    return "WhatsApp uploads";
+  }
+  if (text.includes("gmail") || text.includes("mbox") || text.includes("mail")) {
+    return "Email uploads";
+  }
+  if (text.includes("drive") || text.includes("docs") || text.includes("folder")) {
+    return "Drive uploads";
+  }
+  return "Uploaded sources";
+}
+
 function formatBytes(bytes: number): string {
+  if (bytes <= 0) {
+    return "";
+  }
   if (bytes >= 1_000_000_000) {
     return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
   }
