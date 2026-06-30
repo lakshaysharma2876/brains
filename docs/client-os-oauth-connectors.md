@@ -4,7 +4,7 @@ This repo is only Tong Guan's client Second Brain OS. Do not put BrainHQ admin, 
 
 ## Production Flow
 
-1. Tong opens the protected client OS at `https://brains-liard.vercel.app/`.
+1. Tong opens the protected client OS at `https://tong.brainhq.zip/`.
 2. Settings > connect a provider.
 3. OAuth redirects back to this app and stores encrypted tokens in Supabase.
 4. Tong chooses all sources or selected folders, labels, channels, or boards.
@@ -52,7 +52,7 @@ The client OS also accepts common deployment aliases when a client project is pr
 - Slack: `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET`
 - Monday.com: `MONDAY_CLIENT_ID` / `MONDAY_CLIENT_SECRET`
 
-Use the same long random value for Tong's `CLIENT_ADMIN_API_TOKEN` and BrainHQ's `CLIENT_OS_ADMIN_TOKEN` if BrainHQ should show live connected-source status for Tong. BrainHQ calls `https://brains-liard.vercel.app/api/client/admin/sources` with that bearer token and receives sanitized connection status only; OAuth access and refresh tokens are never returned.
+Use the same long random value for Tong's `CLIENT_ADMIN_API_TOKEN` and BrainHQ's `CLIENT_OS_ADMIN_TOKEN` if BrainHQ should show live connected-source status for Tong. BrainHQ calls `https://tong.brainhq.zip/api/client/admin/sources` with that bearer token and receives sanitized connection status only; OAuth access and refresh tokens are never returned.
 
 ## Supabase Setup
 
@@ -72,8 +72,8 @@ The schema stores:
 For Google Cloud, Microsoft Entra, Slack, and any provider that asks for web origins, add these production origins:
 
 ```text
-https://brains-liard.vercel.app
-https://brain-hq-psi.vercel.app
+https://tong.brainhq.zip
+https://brainhq.zip
 ```
 
 For temporary testing on the current Vercel preview shown in the browser, add this only while testing that preview:
@@ -82,11 +82,10 @@ For temporary testing on the current Vercel preview shown in the browser, add th
 https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app
 ```
 
-Every future client deployment needs its own origin:
+Every future client deployment needs its own origin on BrainHQ:
 
 ```text
-https://CLIENT-SLUG.vercel.app
-https://client-custom-domain.com
+https://CLIENT-SLUG.brainhq.zip
 ```
 
 ### Tong Client OS Redirect URLs
@@ -94,13 +93,13 @@ https://client-custom-domain.com
 Add these redirect URLs for the current Tong Guan client OS:
 
 ```text
-https://brains-liard.vercel.app/api/client/connectors/gmail/callback
-https://brains-liard.vercel.app/api/client/connectors/google-drive/callback
-https://brains-liard.vercel.app/api/client/connectors/outlook/callback
-https://brains-liard.vercel.app/api/client/connectors/onedrive/callback
-https://brains-liard.vercel.app/api/client/connectors/teams/callback
-https://brains-liard.vercel.app/api/client/connectors/slack/callback
-https://brains-liard.vercel.app/api/client/connectors/monday/callback
+https://tong.brainhq.zip/api/client/connectors/gmail/callback
+https://tong.brainhq.zip/api/client/connectors/google-drive/callback
+https://tong.brainhq.zip/api/client/connectors/outlook/callback
+https://tong.brainhq.zip/api/client/connectors/onedrive/callback
+https://tong.brainhq.zip/api/client/connectors/teams/callback
+https://tong.brainhq.zip/api/client/connectors/slack/callback
+https://tong.brainhq.zip/api/client/connectors/monday/callback
 ```
 
 For the current Vercel preview, add these only if you are testing OAuth on that exact preview URL:
@@ -115,30 +114,30 @@ https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.ap
 https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/monday/callback
 ```
 
-Every future client gets the same callback shape on that client's own Vercel deployment or custom domain:
+Every future client gets the same callback shape on that client's BrainHQ subdomain:
 
 ```text
-https://CLIENT-DOMAIN/api/client/connectors/gmail/callback
-https://CLIENT-DOMAIN/api/client/connectors/google-drive/callback
-https://CLIENT-DOMAIN/api/client/connectors/outlook/callback
-https://CLIENT-DOMAIN/api/client/connectors/onedrive/callback
-https://CLIENT-DOMAIN/api/client/connectors/teams/callback
-https://CLIENT-DOMAIN/api/client/connectors/slack/callback
-https://CLIENT-DOMAIN/api/client/connectors/monday/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/gmail/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/google-drive/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/outlook/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/onedrive/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/teams/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/slack/callback
+https://CLIENT-SLUG.brainhq.zip/api/client/connectors/monday/callback
 ```
 
 ### BrainHQ Admin Redirects
 
-BrainHQ lives at `https://brain-hq-psi.vercel.app/` and is the separate owner/admin product for client management, billing, provisioning, and Vercel deployment orchestration. Do not expose BrainHQ routes inside a client OS domain.
+BrainHQ lives at `https://brainhq.zip/` and is the separate owner/admin product for client management, billing, provisioning, and Vercel deployment orchestration. Do not expose BrainHQ routes inside a client OS domain.
 
 Only add BrainHQ redirects after the BrainHQ app implements matching callback routes. The recommended admin callback shape is:
 
 ```text
-https://brain-hq-psi.vercel.app/api/admin/oauth/google/callback
-https://brain-hq-psi.vercel.app/api/admin/oauth/microsoft/callback
-https://brain-hq-psi.vercel.app/api/admin/oauth/slack/callback
-https://brain-hq-psi.vercel.app/api/admin/oauth/monday/callback
-https://brain-hq-psi.vercel.app/api/admin/oauth/vercel/callback
+https://brainhq.zip/api/admin/oauth/google/callback
+https://brainhq.zip/api/admin/oauth/microsoft/callback
+https://brainhq.zip/api/admin/oauth/slack/callback
+https://brainhq.zip/api/admin/oauth/monday/callback
+https://brainhq.zip/api/admin/oauth/vercel/callback
 ```
 
 BrainHQ should use the Vercel API to create each client's private deployment, set that deployment's env vars, assign a project URL/custom domain, and then store the resulting client URL in the admin database.
