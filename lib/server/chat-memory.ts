@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { CostEstimate } from "@/lib/core/types";
-import { TONG_CLIENT_ID } from "./client-os";
+import { getClientId } from "./client-os";
 
 export type ChatMemoryMessage = {
   role: "user" | "assistant";
@@ -51,6 +51,7 @@ const localSessions = new Map<string, LocalSession>();
 
 export async function loadChatMemoryContext(input: { sessionId?: string; fallbackMessages?: ChatMemoryMessage[] }): Promise<ChatMemoryContext> {
   const sessionId = normalizeSessionId(input.sessionId);
+  const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (!supabase) {
     const session = getLocalSession(sessionId);
@@ -71,7 +72,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
         supabase
       ),
       supabaseRequest<AssistantMemoryRow[]>(
-        `/rest/v1/client_assistant_memories?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=content&order=importance.desc,updated_at.desc&limit=12`,
+        `/rest/v1/client_assistant_memories?client_id=eq.${encodeURIComponent(clientId)}&select=content&order=importance.desc,updated_at.desc&limit=12`,
         { method: "GET" },
         supabase
       )
@@ -106,6 +107,7 @@ export async function rememberChatTurn(input: {
   cost?: CostEstimate;
 }): Promise<void> {
   const supabase = getSupabaseConfig();
+  const clientId = getClientId();
   const now = new Date().toISOString();
   const summary = updateRollingSummary("", [
     { role: "user", content: input.question, createdAt: now },
@@ -142,14 +144,14 @@ export async function rememberChatTurn(input: {
       body: JSON.stringify([
         {
           session_id: input.sessionId,
-          client_id: TONG_CLIENT_ID,
+          client_id: clientId,
           role: "user",
           content: input.question,
           metadata: {}
         },
         {
           session_id: input.sessionId,
-          client_id: TONG_CLIENT_ID,
+          client_id: clientId,
           role: "assistant",
           content: input.answer,
           citations: input.citations ?? [],
@@ -199,6 +201,7 @@ export type StoredChatSession = {
 
 export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]> {
   const supabase = getSupabaseConfig();
+  const clientId = getClientId();
   if (!supabase) {
     return Array.from(localSessions.values())
       .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
@@ -207,7 +210,7 @@ export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]
   }
 
   const rows = await supabaseRequest<ChatSessionRow[]>(
-    `/rest/v1/client_chat_sessions?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&order=last_message_at.desc&limit=${limit}`,
+    `/rest/v1/client_chat_sessions?client_id=eq.${encodeURIComponent(clientId)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&order=last_message_at.desc&limit=${limit}`,
     { method: "GET" },
     supabase
   );
@@ -219,6 +222,7 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
     throw new Error("Invalid chat session.");
   }
   const supabase = getSupabaseConfig();
+  const clientId = getClientId();
   if (!supabase) {
     const session = getLocalSession(sessionId);
     return {
@@ -234,12 +238,12 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
 
   const [sessions, messages] = await Promise.all([
     supabaseRequest<ChatSessionRow[]>(
-      `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&limit=1`,
+      `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(clientId)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&limit=1`,
       { method: "GET" },
       supabase
     ),
     supabaseRequest<ChatMessageFullRow[]>(
-      `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,role,content,citations,cost,created_at&order=created_at.asc&limit=120`,
+      `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(clientId)}&select=id,role,content,citations,cost,created_at&order=created_at.asc&limit=120`,
       { method: "GET" },
       supabase
     )
@@ -303,6 +307,7 @@ function sessionSummaryFromRow(row: ChatSessionRow): ChatSessionSummary {
 }
 
 async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): Promise<ChatSessionRow> {
+  const clientId = getClientId();
   const rows = await supabaseRequest<ChatSessionRow[]>(
     `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&select=id,client_id,title,summary,created_at,updated_at,last_message_at&limit=1`,
     { method: "GET" },
@@ -320,7 +325,7 @@ async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): P
       body: JSON.stringify([
         {
           id: sessionId,
-          client_id: TONG_CLIENT_ID,
+          client_id: clientId,
           title: "New conversation",
           summary: "",
           created_at: now,
@@ -333,7 +338,7 @@ async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): P
   );
   return {
     id: sessionId,
-    client_id: TONG_CLIENT_ID,
+    client_id: clientId,
     title: "New conversation",
     summary: "",
     created_at: now,
@@ -343,6 +348,7 @@ async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): P
 }
 
 function getLocalSession(sessionId: string): LocalSession {
+  const clientId = getClientId();
   const now = new Date().toISOString();
   const existing = localSessions.get(sessionId);
   if (existing) {
@@ -350,7 +356,7 @@ function getLocalSession(sessionId: string): LocalSession {
   }
   const created: LocalSession = {
     id: sessionId,
-    client_id: TONG_CLIENT_ID,
+    client_id: clientId,
     title: "New conversation",
     summary: "",
     created_at: now,
@@ -410,7 +416,7 @@ async function maybeCaptureRemoteDurableMemory(config: SupabaseConfig, sessionId
       method: "POST",
       body: JSON.stringify([
         {
-          client_id: TONG_CLIENT_ID,
+          client_id: getClientId(),
           session_id: sessionId,
           memory_type: "preference",
           content: memory,

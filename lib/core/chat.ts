@@ -32,6 +32,7 @@ export interface ChatResponse {
 const MIN_STRONG_RETRIEVAL_SCORE = 0.3;
 
 export function createChatResponse({ question, documents, chunks, graph, model = "gpt-5.5" }: ChatRequest): ChatResponse {
+  const assistantName = process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? "Tony G";
   const documentById = new Map(documents.map((document) => [document.id, document]));
   const index = new ExactVectorIndex();
   index.upsert(
@@ -48,8 +49,7 @@ export function createChatResponse({ question, documents, chunks, graph, model =
   const retrievals = index.search(embedText(question).vector, { limit: 5 });
   const topScore = retrievals[0]?.score ?? 0;
   if (topScore < MIN_STRONG_RETRIEVAL_SCORE) {
-    const answer =
-      "That answer is not indexed strongly enough in Tony G's source memories yet. Ask with a name, project, or date, or request a new training update.";
+    const answer = `That answer is not indexed strongly enough in ${assistantName}'s source memories yet. Ask with a name, project, or date, or request a new training update.`;
     const graphForNoMatch = activateGraphForQuery(graph, chunks, question, 0);
     return {
       answer,
@@ -81,7 +81,7 @@ export function createChatResponse({ question, documents, chunks, graph, model =
     };
   });
   const activated = activateGraphForQuery(graph, chunks, question, 12);
-  const answer = synthesizeAnswer(question, citations);
+  const answer = synthesizeAnswer(question, citations, assistantName);
   const inputTokens = estimateTokens(`${question}\n${citations.map((citation) => citation.excerpt).join("\n")}`);
   const outputTokens = estimateTokens(answer);
 
@@ -94,7 +94,7 @@ export function createChatResponse({ question, documents, chunks, graph, model =
   };
 }
 
-function synthesizeAnswer(question: string, citations: ChatCitation[]): string {
+function synthesizeAnswer(question: string, citations: ChatCitation[], assistantName: string): string {
   if (citations.length === 0) {
     return `I could not find a matching memory for "${question}". Import more source data or add a skill to shape retrieval.`;
   }
@@ -108,7 +108,7 @@ function synthesizeAnswer(question: string, citations: ChatCitation[]): string {
 
   return [
     `The strongest memory is "${top.title}", which connects to ${top.sourceName} with ${(top.score * 100).toFixed(0)}% semantic relevance.`,
-    `For ${question}, Tony G found ${citations.length} relevant memories${supporting ? ` across ${supporting}` : ""}.`,
+    `For ${question}, ${assistantName} found ${citations.length} relevant memories${supporting ? ` across ${supporting}` : ""}.`,
     actionSentence ? `Key signal: ${actionSentence.trim()}` : `Key signal: ${top.excerpt}`,
     "The highlighted graph nodes show where this answer came from so the team can inspect the source trail."
   ].join(" ");

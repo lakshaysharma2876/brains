@@ -22,6 +22,9 @@ import {
   X
 } from "lucide-react";
 
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Tong Guan";
+const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "Tony G";
+
 type ConnectorStatus = {
   id: string;
   label: string;
@@ -169,6 +172,7 @@ export function ClientSettingsPanel({
 
   const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
   const uploadBytes = useMemo(() => uploadFiles.reduce((sum, file) => sum + file.size, 0), [uploadFiles]);
+  const assistantLabel = draftName.trim() || DEFAULT_ASSISTANT_NAME;
 
   useEffect(() => {
     let alive = true;
@@ -257,7 +261,7 @@ export function ClientSettingsPanel({
     setSyncingId(activeSyncKey);
     setMessage("");
     if (activeNoticeKey) {
-      setSourceNotices((current) => ({ ...current, [activeNoticeKey]: { tone: "info", text: "Sync started. Tony G is reading this source now." } }));
+      setSourceNotices((current) => ({ ...current, [activeNoticeKey]: { tone: "info", text: `Sync started. ${assistantLabel} is reading this source now.` } }));
     }
     try {
       const syncUrl =
@@ -499,7 +503,7 @@ export function ClientSettingsPanel({
                 className="mt-2 h-11 w-full rounded-md border border-line bg-black/35 px-3 text-sm text-mist outline-none focus:border-amber/60"
                 maxLength={48}
                 onChange={(event) => setDraftName(event.target.value)}
-                placeholder="Tony G"
+                placeholder={DEFAULT_ASSISTANT_NAME}
                 value={draftName}
               />
             </label>
@@ -544,6 +548,7 @@ export function ClientSettingsPanel({
             uploading={uploading}
             upgradePendingPlan={upgradePendingPlan}
             uploadInputRef={uploadInputRef}
+            assistantName={assistantLabel}
             onClearFiles={() => setUploadFiles([])}
             onFiles={mergeUploadFiles}
             onNotesChange={setUploadNotes}
@@ -556,7 +561,7 @@ export function ClientSettingsPanel({
             <div className="mb-3 flex items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-semibold text-mist">Live sources</div>
-                <div className="text-xs text-muted">Connect the tools Tong and the team use every day.</div>
+                <div className="text-xs text-muted">Connect the tools {CLIENT_NAME} and the team use every day.</div>
               </div>
               {loading ? <Loader2 className="h-4 w-4 animate-spin text-muted" /> : null}
             </div>
@@ -825,6 +830,7 @@ function SourceConnectorCard({
 }
 
 function StorageTrainingPanel({
+  assistantName,
   billing,
   jobs,
   selectedBytes,
@@ -841,6 +847,7 @@ function StorageTrainingPanel({
   onRequestPlan,
   onSubmit
 }: {
+  assistantName: string;
   billing: ClientBillingStatus | null;
   jobs: ClientTrainingJob[];
   selectedBytes: number;
@@ -866,7 +873,7 @@ function StorageTrainingPanel({
             <HardDrive className="h-4 w-4 text-amber" />
             Storage & training
           </div>
-          <div className="mt-1 text-xs text-muted">Upload new data and send it into Tony G&apos;s training queue.</div>
+          <div className="mt-1 text-xs text-muted">Upload new data and send it into {assistantName}&apos;s training queue.</div>
         </div>
         <button className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 text-xs text-muted hover:text-mist" onClick={onRefresh} type="button">
           <RefreshCw className="h-3.5 w-3.5" />
@@ -977,7 +984,7 @@ function StorageTrainingPanel({
         <textarea
           className="mt-2 min-h-20 w-full rounded-md border border-line bg-black/25 px-3 py-2 text-sm text-mist outline-none focus:border-amber/60"
           onChange={(event) => onNotesChange(event.target.value)}
-          placeholder="What changed, what matters, who should Tony G remember, and any files to exclude..."
+          placeholder={`What changed, what matters, who should ${assistantName} remember, and any files to exclude...`}
           value={uploadNotes}
         />
       </label>

@@ -8,6 +8,7 @@ import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
+import { getAssistantFallbackName, getClientName } from "@/lib/server/client-os";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
@@ -33,7 +34,7 @@ export interface BrainSnapshot {
   styleProfile: StyleProfile | null;
   trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
   corpus: {
-    clientName: "Tong Guan";
+    clientName: string;
     indexStatus: CorpusIndexStatus;
     realEmailCorpusIndexed: boolean;
     privateEmailBytesAvailable: number;
@@ -74,11 +75,11 @@ class BrainStore {
   private styleProfile: StyleProfile | null;
   private trainingExamples: TrainingExample[];
   private readonly vectorStoreId: string | null;
-  private skills: SkillDefinition[] = parseSkillsMarkdown(`# Tony G Voice
-Tony G is Tong Guan's private second brain. Be helpful to Tong and his team while keeping factual claims grounded in retrieved memories.
+  private skills: SkillDefinition[] = parseSkillsMarkdown(`# ${getAssistantFallbackName()} Voice
+${getAssistantFallbackName()} is ${getClientName()}'s private second brain. Be helpful to the client and their team while keeping factual claims grounded in retrieved memories.
 
-## Tong Guan Voice
-Answer in Tong Guan's style only when the real corpus index has sent-email examples. Keep factual claims grounded in retrieved memories.
+## Client Voice
+Answer in ${getClientName()}'s style only when the real corpus index has sent-message examples. Keep factual claims grounded in retrieved memories.
 
 ## Memory Discipline
 If the corpus has not been indexed or no strong source match exists, say that instead of guessing.
@@ -125,7 +126,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
       styleProfile: this.styleProfile,
       trainingExamples: this.trainingExamples.map(({ id, createdAt, sourceDocumentId }) => ({ id, createdAt, sourceDocumentId })),
       corpus: {
-        clientName: "Tong Guan",
+        clientName: getClientName(),
         indexStatus: this.indexStatus,
         realEmailCorpusIndexed,
         privateEmailBytesAvailable,
@@ -135,7 +136,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
         embeddingModel: this.index?.corpus.embeddingModel ?? (this.vectorStoreId ? "openai-vector-store" : null),
         nextStep: realEmailCorpusIndexed
           ? "Real corpus index loaded."
-          : "Run npm run ingest:tong-guan and provide OPENAI_BRAIN_INDEX_FILE_ID, BRAIN_INDEX_PATH, or BRAIN_INDEX_URL to this deployment."
+          : "No source memory is indexed yet. Upload files or connect sources, then run training for this client."
       },
       stats: {
         documentCount: indexedDocumentCount,
@@ -225,7 +226,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
 
     if (this.chunks.length === 0) {
       const answer =
-        "The Tong Guan corpus has not been indexed yet. Run the ingestion pipeline and attach a real brain index before asking memory questions.";
+        `${getClientName()}'s memory has not been indexed yet. Upload files or connect sources, then run training before asking archive questions.`;
       return {
         answer,
         citations: [],

@@ -18,7 +18,7 @@ export interface BrainState {
   styleProfile: StyleProfile | null;
   trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
   corpus: {
-    clientName: "Tong Guan";
+    clientName: string;
     indexStatus: "ready" | "unindexed" | "ephemeral_import";
     realEmailCorpusIndexed: boolean;
     privateEmailBytesAvailable: number;

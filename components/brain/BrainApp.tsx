@@ -37,7 +37,9 @@ const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.
 });
 
 const CHAT_MODELS: ChatModel[] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
-const CLIENT_PATH = "/client/tong";
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Tong Guan";
+const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "Tony G";
+const CLIENT_PATH = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_PATH || "/client/tong";
 
 type AppMode = "admin" | "client";
 type ViewMode = "graph" | "datasets" | "cost";
@@ -75,8 +77,7 @@ const initialMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "assistant",
-    content:
-      "Tony G is loading Tong's private memory. Ask about projects, Do What U Luv, operations, people, finance, or decisions from the archive."
+    content: `${DEFAULT_ASSISTANT_NAME} is loading ${CLIENT_NAME}'s private memory. Ask about projects, people, decisions, documents, or connected sources.`
   }
 ];
 
@@ -106,7 +107,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatExpanded, setChatExpanded] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
-  const [assistantName, setAssistantName] = useState("Tony G");
+  const [assistantName, setAssistantName] = useState(DEFAULT_ASSISTANT_NAME);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [visualNodesVisible, setVisualNodesVisible] = useState(true);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
@@ -443,7 +444,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">BrainHQ</div>
             <div className="hidden truncate text-[11px] text-muted sm:block">
-              {clientMode ? `${assistantName} / Tong Guan's Second Brain` : "Misty Interactive Studios Inc"}
+              {clientMode ? `${assistantName} / ${CLIENT_NAME}'s Second Brain` : "Misty Interactive Studios Inc"}
             </div>
           </div>
         </div>
@@ -660,7 +661,7 @@ function ChatHistoryPanel({
               <MessageSquareText className="h-4 w-4 text-amber" />
               Chat history
             </div>
-            <div className="mt-1 text-xs text-muted">Return to previous Tony G conversations.</div>
+            <div className="mt-1 text-xs text-muted">Return to previous conversations.</div>
           </div>
           <button
             aria-label="Close chat history"
@@ -909,8 +910,8 @@ function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantN
     role: "assistant",
     content: state.corpus.realEmailCorpusIndexed
       ? clientMode
-        ? `Hi, I'm ${assistantName} inside BrainHQ, Tong's second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed email memories, keep this chat in context, and show the source bubbles behind each answer.`
-        : `Tong Dats memory is online with ${state.corpus.messageCount.toLocaleString()} email messages and ${state.stats.chunkCount.toLocaleString()} indexed chunks. Ask about decisions, projects, Do What U Luv, people, operations, finance, travel, or legal context.`
+        ? `Hi, I'm ${assistantName} inside BrainHQ, ${CLIENT_NAME}'s second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed memories, keep this chat in context, and show the source bubbles behind each answer.`
+        : `${CLIENT_NAME}'s memory is online with ${state.corpus.messageCount.toLocaleString()} indexed messages and ${state.stats.chunkCount.toLocaleString()} chunks. Ask about decisions, projects, people, operations, finance, travel, or legal context.`
       : `${assistantName} does not have the indexed memory loaded yet.`
   };
 }

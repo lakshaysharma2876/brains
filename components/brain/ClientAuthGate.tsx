@@ -4,6 +4,9 @@ import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { LockKeyhole, Loader2 } from "lucide-react";
 
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Tong Guan";
+const ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "Tony G";
+
 export function ClientAuthGate({ children }: { children: React.ReactNode }) {
   const [passphrase, setPassphrase] = useState("");
   const [status, setStatus] = useState<"checking" | "locked" | "authorized">("checking");
@@ -60,7 +63,9 @@ export function ClientAuthGate({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <h1 className="text-lg font-semibold">BrainHQ</h1>
-            <p className="text-xs text-muted">Tony G / Tong&apos;s second brain</p>
+            <p className="text-xs text-muted">
+              {ASSISTANT_NAME} / {CLIENT_NAME}&apos;s second brain
+            </p>
           </div>
         </div>
         <label className="mt-5 block">

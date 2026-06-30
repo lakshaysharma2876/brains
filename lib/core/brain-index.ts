@@ -18,8 +18,8 @@ export function createBrainIndex({
   sourcePaths,
   embeddingModel,
   embeddingDimensions,
-  clientName = "Tong Guan",
-  sourceLabel = "Tong Guan Gmail export",
+  clientName = process.env.BRAINHQ_CLIENT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ?? "Client",
+  sourceLabel = `${process.env.BRAINHQ_CLIENT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ?? "Client"} memory export`,
   graphNodeLimit = 3000
 }: {
   documents: KnowledgeDocument[];
