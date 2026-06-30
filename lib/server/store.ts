@@ -8,7 +8,7 @@ import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
-import { getAssistantFallbackName, getClientName } from "@/lib/server/client-os";
+import { getAssistantFallbackName, getClientId, getClientName } from "@/lib/server/client-os";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
@@ -25,11 +25,12 @@ import type {
 } from "@/lib/core/types";
 
 export type CorpusIndexStatus = "ready" | "unindexed" | "ephemeral_import";
+export type SourceManifestEntry = { name: string; path: string; bytes: number; note: string };
 
 export interface BrainSnapshot {
   graph: SemanticGraph;
   documents: Array<Pick<KnowledgeDocument, "id" | "title" | "sourceName" | "sourceType" | "createdAt" | "tags">>;
-  sources: typeof tongDatsManifest;
+  sources: SourceManifestEntry[];
   skills: SkillDefinition[];
   styleProfile: StyleProfile | null;
   trainingExamples: Pick<TrainingExample, "id" | "createdAt" | "sourceDocumentId">[];
@@ -102,7 +103,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
 
   snapshot(): BrainSnapshot {
     const embeddingTokens = this.chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0);
-    const privateEmailBytesAvailable = tongDatsManifest.reduce((sum, source) => sum + source.bytes, 0);
+    const sources = this.sourceManifest();
+    const privateEmailBytesAvailable = sources.reduce((sum, source) => sum + source.bytes, 0);
     const embeddingCost = calculateEmbeddingCost({
       model: "text-embedding-3-small",
       inputTokens: embeddingTokens
@@ -110,6 +112,11 @@ If the corpus has not been indexed or no strong source match exists, say that in
     const realEmailCorpusIndexed = this.indexStatus === "ready" && Boolean(this.index || this.vectorStoreId);
     const indexedDocumentCount = this.index?.corpus.documentCount ?? this.documents.length;
     const indexedChunkCount = this.index?.corpus.chunkCount ?? this.chunks.length;
+    const nextStep = this.index
+      ? "Real corpus index loaded."
+      : this.vectorStoreId
+        ? "Vector memory is connected. The visual map appears after uploaded files or connected sources finish training."
+        : "No source memory is indexed yet. Upload files or connect sources, then run training for this client.";
 
     return {
       graph: this.graph,
@@ -121,7 +128,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
         createdAt,
         tags
       })),
-      sources: tongDatsManifest,
+      sources,
       skills: this.skills,
       styleProfile: this.styleProfile,
       trainingExamples: this.trainingExamples.map(({ id, createdAt, sourceDocumentId }) => ({ id, createdAt, sourceDocumentId })),
@@ -134,9 +141,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
         messageCount: this.index?.corpus.messageCount ?? this.documents.length,
         sentMessageCount: this.index?.corpus.sentMessageCount ?? this.trainingExamples.length,
         embeddingModel: this.index?.corpus.embeddingModel ?? (this.vectorStoreId ? "openai-vector-store" : null),
-        nextStep: realEmailCorpusIndexed
-          ? "Real corpus index loaded."
-          : "No source memory is indexed yet. Upload files or connect sources, then run training for this client."
+        nextStep
       },
       stats: {
         documentCount: indexedDocumentCount,
@@ -153,6 +158,48 @@ If the corpus has not been indexed or no strong source match exists, say that in
         markupRate: 0.3
       }
     };
+  }
+
+  private sourceManifest(): SourceManifestEntry[] {
+    if (this.index?.corpus.sourcePaths?.length) {
+      const label = this.index.corpus.sourceLabel || "Indexed source";
+      return this.index.corpus.sourcePaths.map((sourcePath, index) => ({
+        name: cleanSourceName(sourcePath) || `${label} ${index + 1}`,
+        path: sourcePath,
+        bytes: 0,
+        note: label
+      }));
+    }
+
+    if (this.documents.length > 0) {
+      const grouped = new Map<string, { name: string; path: string; bytes: number; type: SourceType; count: number }>();
+      for (const document of this.documents) {
+        const name = document.sourceName || document.sourceType || "Uploaded memory";
+        const existing =
+          grouped.get(name) ??
+          ({
+            name,
+            path: name,
+            bytes: 0,
+            type: document.sourceType,
+            count: 0
+          } satisfies { name: string; path: string; bytes: number; type: SourceType; count: number });
+        existing.count += 1;
+        grouped.set(name, existing);
+      }
+      return Array.from(grouped.values()).map((source) => ({
+        name: source.name,
+        path: source.path,
+        bytes: source.bytes,
+        note: `${source.count.toLocaleString()} indexed ${source.type} ${source.count === 1 ? "item" : "items"}`
+      }));
+    }
+
+    if (getClientId() === "tong") {
+      return tongDatsManifest.map((source) => ({ ...source }));
+    }
+
+    return [];
   }
 
   import(payload: ImportPayload): { importedDocuments: number; state: BrainSnapshot } {
@@ -341,6 +388,10 @@ function getNeighbors(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]) {
     .filter((item): item is { edge: GraphEdge; node: GraphNode } => Boolean(item.node))
     .sort((a, b) => b.edge.weight - a.edge.weight)
     .slice(0, 8);
+}
+
+function cleanSourceName(sourcePath: string): string {
+  return sourcePath.split(/[\\/]/).filter(Boolean).pop() ?? sourcePath;
 }
 
 function createQueryPlaceholder(question: string): GraphNode {

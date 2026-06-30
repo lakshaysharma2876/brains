@@ -23,6 +23,7 @@ export function SourceRail({
     () => (state?.sources ?? []).filter((source) => matchesQuery(`${source.name} ${source.note} ${source.path}`, query)),
     [query, state?.sources]
   );
+  const sourceGroupTitle = useMemo(() => sourceGroupLabel(state?.sources ?? []), [state?.sources]);
   const documents = useMemo(
     () => (state?.documents ?? []).filter((document) => matchesQuery(`${document.title} ${document.sourceName} ${document.tags.join(" ")}`, query)),
     [query, state?.documents]
@@ -76,10 +77,11 @@ export function SourceRail({
         <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
 
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto px-3 py-4">
-          <SourceGroup icon={<Inbox className="h-4 w-4" />} title="Gmail Export" count={sources.length} active>
+          <SourceGroup icon={<Inbox className="h-4 w-4" />} title={sourceGroupTitle} count={sources.length} active={sources.length > 0}>
             {sources.map((source) => (
-              <SourceRow key={source.name} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
+              <SourceRow key={`${source.path}:${source.name}`} icon={<FileArchive className="h-4 w-4" />} label={source.name} meta={formatBytes(source.bytes)} />
             ))}
+            {state && sources.length === 0 ? <EmptyRow label={query ? "No matching uploaded sources" : "No uploaded sources indexed yet"} /> : null}
           </SourceGroup>
 
           <SourceGroup icon={<FileText className="h-4 w-4" />} title="Indexed documents" count={documents.length}>
@@ -181,7 +183,27 @@ function matchesQuery(value: string, query: string): boolean {
   return !query.trim() || value.toLowerCase().includes(query.trim().toLowerCase());
 }
 
+function sourceGroupLabel(sources: Array<{ name: string; path: string; note: string }>): string {
+  if (sources.length === 0) {
+    return "Uploaded sources";
+  }
+  const text = sources.map((source) => `${source.name} ${source.path} ${source.note}`).join(" ").toLowerCase();
+  if (text.includes("whatsapp")) {
+    return "WhatsApp uploads";
+  }
+  if (text.includes("gmail") || text.includes("mbox") || text.includes("mail")) {
+    return "Email uploads";
+  }
+  if (text.includes("drive") || text.includes("docs") || text.includes("folder")) {
+    return "Drive uploads";
+  }
+  return "Uploaded sources";
+}
+
 function formatBytes(bytes: number): string {
+  if (bytes <= 0) {
+    return "";
+  }
   if (bytes >= 1_000_000_000) {
     return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
   }

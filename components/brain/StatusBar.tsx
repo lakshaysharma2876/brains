@@ -30,7 +30,7 @@ export function StatusBar({
           icon={<Activity className="h-4 w-4 text-amber" />}
           label="Ingestion"
           value={state ? indexStatusLabel(state.corpus.indexStatus) : "Loading"}
-          detail={state ? `${formatBytes(state.corpus.privateEmailBytesAvailable)} private export available` : "Waiting for state"}
+          detail={state ? `${formatBytes(state.corpus.privateEmailBytesAvailable)} source archive tracked` : "Waiting for state"}
         />
         <StatusCell
           icon={<Database className="h-4 w-4 text-cyan" />}
