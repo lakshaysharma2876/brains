@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   clientBaseUrl,
   exchangeConnectorCode,
+  getClientPath,
   getSourceConnector,
   isClientConnectorId,
   upsertClientConnection,
@@ -17,7 +18,7 @@ export async function GET(request: Request, context: { params: Promise<{ connect
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");
   const { connector: connectorId } = await context.params;
-  const redirect = new URL("/client/tong?settings=connect-error", clientBaseUrl(request));
+  const redirect = new URL(`${getClientPath()}?settings=connect-error`, clientBaseUrl(request));
 
   try {
     if (error) {

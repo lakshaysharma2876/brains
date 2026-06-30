@@ -3,6 +3,7 @@ import {
   buildConnectorAuthorizationUrl,
   clientBaseUrl,
   createConnectorState,
+  getClientPath,
   getSourceConnector,
   isConnectorConfigured,
   isClientConnectorId
@@ -25,7 +26,7 @@ export async function GET(request: Request, context: { params: Promise<{ connect
     return NextResponse.json({ error: "Unknown source connector." }, { status: 404 });
   }
   if (connector.id === "files") {
-    return NextResponse.redirect(new URL("/client/tong?settings=files", request.url));
+    return NextResponse.redirect(new URL(`${getClientPath()}?settings=files`, request.url));
   }
   if (!isConnectorConfigured(connector)) {
     return NextResponse.json({ error: `${connector.label} OAuth is not configured on this deployment.` }, { status: 409 });

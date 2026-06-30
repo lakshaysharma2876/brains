@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const TONG_CLIENT_ID = "tong";
+export const DEFAULT_CLIENT_ID = "tong";
+export const TONG_CLIENT_ID = DEFAULT_CLIENT_ID;
 export const DEFAULT_ASSISTANT_NAME = "Tony G";
 
 export type ClientConnectorId = "gmail" | "google-drive" | "outlook" | "onedrive" | "teams" | "slack" | "monday" | "files";
@@ -239,6 +240,26 @@ const CONNECTORS: SourceConnectorDefinition[] = [
 
 let localState: LocalClientState | null = null;
 
+export function getClientId(): string {
+  return safeSegment(process.env.BRAINHQ_CLIENT_ID ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_ID ?? DEFAULT_CLIENT_ID);
+}
+
+export function getClientName(): string {
+  return (
+    process.env.BRAINHQ_CLIENT_NAME ??
+    process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ??
+    (getClientId() === DEFAULT_CLIENT_ID ? "Tong Guan" : titleFromSegment(getClientId()))
+  );
+}
+
+export function getAssistantFallbackName(): string {
+  return process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? process.env.TONG_ASSISTANT_NAME ?? DEFAULT_ASSISTANT_NAME;
+}
+
+export function getClientPath(): string {
+  return process.env.BRAINHQ_CLIENT_PATH ?? "/client/tong";
+}
+
 export function getSourceConnectors(): SourceConnectorDefinition[] {
   return CONNECTORS;
 }
@@ -252,6 +273,7 @@ export function isClientConnectorId(value: string): value is ClientConnectorId {
 }
 
 export async function getClientSettings(): Promise<ClientOsSettings> {
+  const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (supabase) {
     const rows = await supabaseRequest<Array<{
@@ -260,7 +282,7 @@ export async function getClientSettings(): Promise<ClientOsSettings> {
       daily_sync_enabled: boolean | null;
       updated_at: string | null;
     }>>(
-      `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=client_id,assistant_name,daily_sync_enabled,updated_at&limit=1`,
+      `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,updated_at&limit=1`,
       { method: "GET" },
       supabase
     );
@@ -280,8 +302,9 @@ export async function getClientSettings(): Promise<ClientOsSettings> {
 
 export async function saveClientSettings(input: { assistantName?: string; dailySyncEnabled?: boolean }): Promise<ClientOsSettings> {
   const current = await getClientSettings();
+  const clientId = getClientId();
   const settings: ClientOsSettings = {
-    clientId: TONG_CLIENT_ID,
+    clientId,
     assistantName: normalizeAssistantName(input.assistantName ?? current.assistantName),
     dailySyncEnabled: input.dailySyncEnabled ?? current.dailySyncEnabled,
     updatedAt: new Date().toISOString()
@@ -315,6 +338,7 @@ export async function saveClientSettings(input: { assistantName?: string; dailyS
 }
 
 export async function listClientConnections(): Promise<ClientSourceConnection[]> {
+  const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (supabase) {
     type ClientSourceConnectionRow = {
@@ -339,7 +363,7 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
     let rows: ClientSourceConnectionRow[];
     try {
       rows = await supabaseRequest<ClientSourceConnectionRow[]>(
-        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,resource_selection_mode,selected_resource_ids,resource_snapshot,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(clientId)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,resource_selection_mode,selected_resource_ids,resource_snapshot,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
         { method: "GET" },
         supabase
       );
@@ -349,7 +373,7 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
         throw error;
       }
       rows = await supabaseRequest<ClientSourceConnectionRow[]>(
-        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(TONG_CLIENT_ID)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
+        `/rest/v1/client_source_connections?client_id=eq.${encodeURIComponent(clientId)}&select=id,client_id,provider,provider_account_id,account_label,status,sync_status,connected_at,last_sync_at,scope,expires_at,raw_metadata,access_token_encrypted,refresh_token_encrypted&order=connected_at.asc`,
         { method: "GET" },
         supabase
       );
@@ -379,9 +403,10 @@ export async function listClientConnections(): Promise<ClientSourceConnection[]>
 }
 
 export async function upsertClientConnection(connection: ClientSourceConnection): Promise<ClientSourceConnection> {
+  const clientId = getClientId();
   const normalized: ClientSourceConnection = {
     ...connection,
-    clientId: TONG_CLIENT_ID,
+    clientId,
     providerAccountId: connection.providerAccountId || connection.provider,
     accountLabel: connection.accountLabel || getSourceConnector(connection.provider)?.label || connection.provider,
     status: connection.status ?? "connected",
@@ -440,7 +465,7 @@ export async function upsertClientConnection(connection: ClientSourceConnection)
     { ...normalized, id: connectionId },
     ...state.connections.filter(
       (candidate) =>
-        candidate.clientId !== TONG_CLIENT_ID ||
+        candidate.clientId !== clientId ||
         candidate.provider !== normalized.provider ||
         candidate.providerAccountId !== normalized.providerAccountId
     )
@@ -764,7 +789,7 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
     typeof token.expires_in === "number" ? new Date(Date.now() + Math.max(token.expires_in - 60, 0) * 1000).toISOString() : null;
   const accessToken = token.access_token ?? token.authed_user?.access_token;
   return {
-    clientId: TONG_CLIENT_ID,
+    clientId: getClientId(),
     provider: connector.id,
     providerAccountId: profile.id,
     accountLabel: profile.label,
@@ -783,7 +808,7 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
   };
 }
 
-export function createConnectorState(connectorId: ClientConnectorId, returnTo = "/client/tong?settings=connected"): string {
+export function createConnectorState(connectorId: ClientConnectorId, returnTo = `${getClientPath()}?settings=connected`): string {
   return signState({
     connectorId,
     nonce: randomBytes(12).toString("hex"),
@@ -815,7 +840,7 @@ export function verifyConnectorState(value: string): { connectorId: ClientConnec
   }
   return {
     connectorId: payload.connectorId,
-    returnTo: payload.returnTo?.startsWith("/client/tong") ? payload.returnTo : "/client/tong?settings=connected"
+    returnTo: payload.returnTo?.startsWith(getClientPath()) ? payload.returnTo : `${getClientPath()}?settings=connected`
   };
 }
 
@@ -829,7 +854,7 @@ export function clientBaseUrl(request: Request): string {
 function normalizeAssistantName(value: string | null | undefined): string {
   const trimmed = value?.trim();
   if (!trimmed) {
-    return process.env.TONG_ASSISTANT_NAME ?? DEFAULT_ASSISTANT_NAME;
+    return getAssistantFallbackName();
   }
   return trimmed.slice(0, 48);
 }
@@ -1539,8 +1564,8 @@ function safeEqual(left: string, right: string): boolean {
 async function readLocalState(): Promise<LocalClientState> {
   localState ??= {
     settings: {
-      clientId: TONG_CLIENT_ID,
-      assistantName: process.env.TONG_ASSISTANT_NAME ?? DEFAULT_ASSISTANT_NAME,
+      clientId: getClientId(),
+      assistantName: getAssistantFallbackName(),
       dailySyncEnabled: true,
       updatedAt: new Date().toISOString()
     },
@@ -1551,6 +1576,18 @@ async function readLocalState(): Promise<LocalClientState> {
 
 async function writeLocalState(state: LocalClientState): Promise<void> {
   localState = state;
+}
+
+function safeSegment(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || DEFAULT_CLIENT_ID;
+}
+
+function titleFromSegment(value: string): string {
+  return value
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 function getSupabaseConfig(): { url: string; key: string } | null {
