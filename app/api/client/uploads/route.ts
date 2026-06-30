@@ -11,7 +11,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
   }
   try {
-    return NextResponse.json({ jobs: await listClientTrainingJobs() });
+    const url = new URL(request.url);
+    return NextResponse.json({ jobs: await listClientTrainingJobs(12, { processQueued: url.searchParams.get("process") === "1" }) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load training jobs." }, { status: 500 });
   }

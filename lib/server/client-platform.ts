@@ -49,6 +49,17 @@ type TrainingJobRow = {
   manifest: Record<string, unknown> | null;
 };
 
+type BrainHqTrainingProcessResult = {
+  jobId?: string;
+  status?: string;
+  reason?: string;
+};
+
+type BrainHqTrainingProcessResponse = {
+  results?: BrainHqTrainingProcessResult[];
+  error?: string;
+};
+
 export type ClientStoragePlan = {
   planId: string;
   name: string;
@@ -112,10 +123,13 @@ export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
   return billingFromRows(client, allocation, quotaBytes, usedBytes);
 }
 
-export async function listClientTrainingJobs(limit = 12): Promise<ClientTrainingJob[]> {
+export async function listClientTrainingJobs(limit = 12, options: { processQueued?: boolean } = {}): Promise<ClientTrainingJob[]> {
   const config = getSupabaseConfig();
   if (!config) {
     return [];
+  }
+  if (options.processQueued) {
+    await processQueuedClientTrainingUploads(config).catch(() => undefined);
   }
   const rows = await supabaseRequest<TrainingJobRow[]>(
     `/rest/v1/training_jobs?client_id=eq.${encodeURIComponent(getClientId())}&select=id,created_at,updated_at,status,client_id,client_name,package_id,package_name,total_bytes,file_count,notes,manifest&order=created_at.desc&limit=${limit}`,
@@ -257,25 +271,125 @@ export async function createClientTrainingUpload(input: { files: File[]; notes?:
     )
   ]);
 
+  const processing = await triggerBrainHqTrainingProcessing(jobId, clientId);
+  if (processing?.reason) {
+    await recordTrainingProcessorNotice(config, jobId, processing.reason);
+  }
+
+  const refreshedJob = await loadClientTrainingJobRow(config, jobId);
   const billing = await getClientBillingStatus();
   return {
-    ...trainingJobFromRow({
-      id: jobId,
-      created_at: createdAt,
-      updated_at: createdAt,
-      status: "queued",
-      client_id: clientId,
-      client_name: clientName,
-      package_id: plan.planId,
-      package_name: plan.name,
-      total_bytes: totalBytes,
-      file_count: savedFiles.length,
-      notes: input.notes?.trim() ?? "",
-      manifest
-    }),
+    ...trainingJobFromRow(
+      refreshedJob ?? {
+        id: jobId,
+        created_at: createdAt,
+        updated_at: createdAt,
+        status: processing?.status ?? "queued",
+        client_id: clientId,
+        client_name: clientName,
+        package_id: plan.planId,
+        package_name: plan.name,
+        total_bytes: totalBytes,
+        file_count: savedFiles.length,
+        notes: input.notes?.trim() ?? "",
+        manifest
+      }
+    ),
     storage: billing,
     uploadDirectory: `supabase://${config.bucket}/${storagePrefix}`
   };
+}
+
+async function processQueuedClientTrainingUploads(config: SupabaseConfig, limit = 2): Promise<void> {
+  const rows = await supabaseRequest<Array<{ id: string; client_id: string }>>(
+    `/rest/v1/training_jobs?client_id=eq.${encodeURIComponent(getClientId())}&status=eq.queued&select=id,client_id&order=created_at.asc&limit=${limit}`,
+    { method: "GET" },
+    config
+  );
+  for (const row of rows) {
+    const result = await triggerBrainHqTrainingProcessing(row.id, row.client_id);
+    if (result?.reason) {
+      await recordTrainingProcessorNotice(config, row.id, result.reason);
+    }
+  }
+}
+
+async function triggerBrainHqTrainingProcessing(jobId: string, clientId: string): Promise<BrainHqTrainingProcessResult | null> {
+  const token = firstEnv("CLIENT_ADMIN_API_TOKEN", "BRAINHQ_CLIENT_SYNC_TOKEN");
+  if (!token) {
+    return {
+      jobId,
+      status: "queued",
+      reason: "CLIENT_ADMIN_API_TOKEN is not configured, so BrainHQ could not start OpenAI processing."
+    };
+  }
+
+  const baseUrl = brainHqParentUrl();
+  try {
+    const response = await fetch(`${baseUrl}/api/training-jobs/process`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ jobId, clientId, limit: 1 }),
+      cache: "no-store"
+    });
+    const json = (await response.json().catch(() => null)) as BrainHqTrainingProcessResponse | null;
+    if (!response.ok) {
+      return {
+        jobId,
+        status: "queued",
+        reason: json?.error ?? `BrainHQ processor returned ${response.status}.`
+      };
+    }
+    return json?.results?.find((result) => result.jobId === jobId) ?? { jobId, status: "queued" };
+  } catch (error) {
+    return {
+      jobId,
+      status: "queued",
+      reason: error instanceof Error ? error.message : "BrainHQ processor request failed."
+    };
+  }
+}
+
+async function loadClientTrainingJobRow(config: SupabaseConfig, jobId: string): Promise<TrainingJobRow | null> {
+  const rows = await supabaseRequest<TrainingJobRow[]>(
+    `/rest/v1/training_jobs?id=eq.${encodeURIComponent(jobId)}&client_id=eq.${encodeURIComponent(getClientId())}&select=id,created_at,updated_at,status,client_id,client_name,package_id,package_name,total_bytes,file_count,notes,manifest&limit=1`,
+    { method: "GET" },
+    config
+  );
+  return rows[0] ?? null;
+}
+
+async function recordTrainingProcessorNotice(config: SupabaseConfig, jobId: string, reason: string): Promise<void> {
+  try {
+    const current = await loadClientTrainingJobRow(config, jobId);
+    const manifest = {
+      ...(current?.manifest ?? {}),
+      trainingReason: reason,
+      lastClientProcessorAttemptAt: new Date().toISOString()
+    };
+    await supabaseRequest(
+      `/rest/v1/training_jobs?id=eq.${encodeURIComponent(jobId)}&client_id=eq.${encodeURIComponent(getClientId())}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          manifest,
+          updated_at: new Date().toISOString()
+        })
+      },
+      config
+    );
+  } catch {
+    // Do not fail the client upload after Supabase storage already accepted the file.
+  }
+}
+
+function brainHqParentUrl(): string {
+  const value = firstEnv("BRAINHQ_PARENT_APP_URL", "NEXT_PUBLIC_BRAINHQ_PARENT_APP_URL", "BRAINHQ_APP_URL", "NEXT_PUBLIC_APP_URL") ?? "https://brain-hq-psi.vercel.app";
+  const trimmed = value.replace(/\/+$/, "");
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
 export async function recordStorageUpgradeRequest(planId: string): Promise<ClientStoragePlan> {
