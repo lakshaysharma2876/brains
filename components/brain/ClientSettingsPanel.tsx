@@ -215,7 +215,7 @@ export function ClientSettingsPanel({
     try {
       const [billingResponse, uploadsResponse] = await Promise.all([
         fetch("/api/client/billing", { cache: "no-store" }),
-        fetch("/api/client/uploads", { cache: "no-store" })
+        fetch("/api/client/uploads?process=1", { cache: "no-store" })
       ]);
       if (billingResponse.ok) {
         const json = (await billingResponse.json()) as BillingResponse;
