@@ -4,8 +4,8 @@ import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { LockKeyhole, Loader2 } from "lucide-react";
 
-const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Tong Guan";
-const ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "Tony G";
+const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
+const ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "BrainHQ";
 
 export function ClientAuthGate({ children }: { children: React.ReactNode }) {
   const [passphrase, setPassphrase] = useState("");

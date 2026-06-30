@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-const clientName = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || process.env.BRAINHQ_CLIENT_NAME || "Tong Guan";
+const clientName = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || process.env.BRAINHQ_CLIENT_NAME || "Client";
 
 export const metadata: Metadata = {
   title: `BrainHQ | ${clientName}`,
