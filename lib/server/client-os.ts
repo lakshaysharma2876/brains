@@ -816,11 +816,16 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
   };
 }
 
-export function createConnectorState(connectorId: ClientConnectorId, returnTo = `${getClientPath()}?settings=connected`): string {
+export function createConnectorState(
+  connectorId: ClientConnectorId,
+  returnTo = `${getClientPath()}?settings=connected`,
+  clientCallbackBaseUrl?: string
+): string {
   return signState({
     connectorId,
     nonce: randomBytes(12).toString("hex"),
     returnTo,
+    clientCallbackBaseUrl: normalizeOptionalHttpsBaseUrl(clientCallbackBaseUrl),
     createdAt: Date.now()
   });
 }
@@ -857,6 +862,43 @@ export function clientBaseUrl(request: Request): string {
   const host = request.headers.get("x-forwarded-host") ?? requestUrl.host;
   const protocol = request.headers.get("x-forwarded-proto") ?? requestUrl.protocol.replace(":", "");
   return `${protocol}://${host}`;
+}
+
+export function clientOAuthRedirectUri(connectorId: ClientConnectorId): string {
+  return `${clientOAuthBaseUrl()}/api/client/connectors/${connectorId}/callback`;
+}
+
+export function resolveConnectorRedirectUri(request: Request, connectorId: ClientConnectorId, override: string | null): string {
+  const canonical = clientOAuthRedirectUri(connectorId);
+  if (override && normalizeUrl(override) === canonical) {
+    return canonical;
+  }
+  return `${clientBaseUrl(request)}/api/client/connectors/${connectorId}/callback`;
+}
+
+function clientOAuthBaseUrl(): string {
+  return normalizeBaseUrl(
+    firstEnv("CLIENT_OAUTH_BASE_URL", "BRAINHQ_PARENT_APP_URL", "NEXT_PUBLIC_BRAINHQ_PARENT_APP_URL", "BRAINHQ_APP_URL", "NEXT_PUBLIC_APP_URL") ??
+      "https://brainhq.zip"
+  );
+}
+
+function normalizeOptionalHttpsBaseUrl(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  return normalizeBaseUrl(value);
+}
+
+function normalizeBaseUrl(value: string): string {
+  const trimmed = value.trim().replace(/\/+$/, "");
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  return normalizeUrl(withProtocol);
+}
+
+function normalizeUrl(value: string): string {
+  const url = new URL(value);
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}${url.search}`;
 }
 
 function normalizeAssistantName(value: string | null | undefined): string {
