@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isTongClientAuthorized } from "@/lib/server/client-auth";
 import { createClientTrainingUpload, listClientTrainingJobs } from "@/lib/server/client-platform";
+import { resetBrainStore } from "@/lib/server/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
     const notesValue = formData.get("notes");
     const notes = typeof notesValue === "string" ? notesValue : "";
     const job = await createClientTrainingUpload({ files, notes });
+    resetBrainStore();
     return NextResponse.json({ job, storage: job.storage });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not create training upload." }, { status: 500 });
