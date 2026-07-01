@@ -135,6 +135,10 @@ interface LocalClientState {
   connections: ClientSourceConnection[];
 }
 
+const GOOGLE_DRIVE_RESOURCE_PAGE_SIZE = 1000;
+const GOOGLE_DRIVE_SYNC_PAGE_SIZE = 100;
+const GOOGLE_DRIVE_SYNC_MEMORY_LIMIT = 250;
+
 interface TokenResponse {
   access_token?: string;
   refresh_token?: string;
@@ -626,9 +630,8 @@ export async function saveConnectorSelection(
     throw new Error("Connect this source before choosing data.");
   }
   const mode = input.mode === "selected" ? "selected" : "all";
-  const resourceIds =
-    mode === "selected" ? Array.from(new Set((input.resourceIds ?? []).filter((id) => id && id !== "all"))).slice(0, 200) : [];
-  const snapshot = (input.resourceSnapshot ?? []).filter((resource) => resourceIds.includes(resource.id)).slice(0, 200);
+  const resourceIds = mode === "selected" ? Array.from(new Set((input.resourceIds ?? []).filter((id) => id && id !== "all"))) : [];
+  const snapshot = (input.resourceSnapshot ?? []).filter((resource) => resourceIds.includes(resource.id));
   return upsertClientConnection({
     ...connection,
     resourceSelectionMode: mode,
@@ -984,18 +987,58 @@ async function listGmailResources(accessToken: string): Promise<ConnectorResourc
 }
 
 async function listGoogleDriveResources(accessToken: string): Promise<ConnectorResource[]> {
-  const q = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and trashed=false");
-  const json = await providerJson<{ files?: GoogleDriveFile[] }>(
-    `https://www.googleapis.com/drive/v3/files?pageSize=100&q=${q}&fields=files(id,name,mimeType,modifiedTime,webViewLink)`,
-    accessToken
-  );
-  const folders = (json.files ?? []).map((folder) => ({
+  const [folderFiles, recentFiles] = await Promise.all([
+    listGoogleDriveFiles(accessToken, {
+      query: "mimeType='application/vnd.google-apps.folder' and trashed=false",
+      orderBy: "folder,name"
+    }),
+    listGoogleDriveFiles(accessToken, {
+      query: "mimeType!='application/vnd.google-apps.folder' and trashed=false",
+      orderBy: "modifiedTime desc",
+      maxFiles: 1000
+    })
+  ]);
+  const folders = folderFiles.map((folder) => ({
     id: folder.id,
     label: folder.name,
     type: "folder" as const,
     description: "Google Drive folder"
   }));
-  return [allResource("All Google Drive", "All recent readable Drive files."), ...folders];
+  const files = recentFiles.map((file) => ({
+    id: file.id,
+    label: file.name,
+    type: "file" as const,
+    description: file.modifiedTime ? `Recent Drive file · ${new Date(file.modifiedTime).toLocaleDateString("en-US")}` : "Recent Drive file"
+  }));
+  return [allResource("All Google Drive", "All recent readable Drive files."), ...folders, ...files];
+}
+
+async function listGoogleDriveFiles(
+  accessToken: string,
+  options: { query: string; orderBy?: string; maxFiles?: number }
+): Promise<GoogleDriveFile[]> {
+  const files: GoogleDriveFile[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      pageSize: String(Math.min(GOOGLE_DRIVE_RESOURCE_PAGE_SIZE, options.maxFiles ?? GOOGLE_DRIVE_RESOURCE_PAGE_SIZE)),
+      q: options.query,
+      fields: "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,size,parents)"
+    });
+    if (options.orderBy) {
+      params.set("orderBy", options.orderBy);
+    }
+    if (pageToken) {
+      params.set("pageToken", pageToken);
+    }
+    const json = await providerJson<{ files?: GoogleDriveFile[]; nextPageToken?: string }>(
+      `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+      accessToken
+    );
+    files.push(...(json.files ?? []));
+    pageToken = json.nextPageToken;
+  } while (pageToken && (!options.maxFiles || files.length < options.maxFiles));
+  return options.maxFiles ? files.slice(0, options.maxFiles) : files;
 }
 
 async function listOutlookResources(accessToken: string): Promise<ConnectorResource[]> {
@@ -1102,7 +1145,7 @@ async function fetchConnectionMemories(connection: ClientSourceConnection): Prom
     case "gmail":
       return fetchGmailMemories(accessToken, resourceIds);
     case "google-drive":
-      return fetchGoogleDriveMemories(accessToken, resourceIds);
+      return fetchGoogleDriveMemories(accessToken, resourceIds, connection.resourceSnapshot ?? []);
     case "outlook":
       return fetchOutlookMemories(accessToken, resourceIds);
     case "onedrive":
@@ -1170,20 +1213,41 @@ async function fetchGmailMemories(accessToken: string, resourceIds: string[] | n
   return memories;
 }
 
-async function fetchGoogleDriveMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+async function fetchGoogleDriveMemories(accessToken: string, resourceIds: string[] | null, resourceSnapshot: ConnectorResource[]): Promise<SourceMemory[]> {
   const modifiedAfter = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const queries = resourceIds?.length
-    ? resourceIds.map((folderId) => `'${folderId.replace(/'/g, "\\'")}' in parents and trashed=false and modifiedTime > '${modifiedAfter}'`)
-    : [`trashed=false and modifiedTime > '${modifiedAfter}'`];
-  const lists = await Promise.all(
-    queries.map((folderQuery) =>
-      providerJson<{ files?: GoogleDriveFile[] }>(
-        `https://www.googleapis.com/drive/v3/files?pageSize=20&q=${encodeURIComponent(folderQuery)}&fields=files(id,name,mimeType,modifiedTime,webViewLink,size)`,
-        accessToken
-      )
-    )
-  );
-  const files = Array.from(new Map(lists.flatMap((list) => list.files ?? []).map((file) => [file.id, file])).values()).slice(0, 40);
+  const snapshotById = new Map(resourceSnapshot.map((resource) => [resource.id, resource]));
+  const selectedFiles = resourceIds?.filter((id) => snapshotById.get(id)?.type === "file") ?? [];
+  const selectedFolders = resourceIds?.filter((id) => snapshotById.get(id)?.type !== "file") ?? [];
+  const filesById = new Map<string, GoogleDriveFile>();
+  for (const fileId of selectedFiles) {
+    const file = await providerJson<GoogleDriveFile>(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,modifiedTime,webViewLink,size,parents`,
+      accessToken
+    );
+    filesById.set(file.id, file);
+  }
+  const queries = selectedFolders.length
+    ? selectedFolders.map((folderId) => `'${folderId.replace(/'/g, "\\'")}' in parents and trashed=false and modifiedTime > '${modifiedAfter}'`)
+    : selectedFiles.length
+      ? []
+      : [`trashed=false and modifiedTime > '${modifiedAfter}'`];
+  for (const folderQuery of queries) {
+    if (filesById.size >= GOOGLE_DRIVE_SYNC_MEMORY_LIMIT) {
+      break;
+    }
+    const files = await listGoogleDriveFiles(accessToken, {
+      query: folderQuery,
+      orderBy: "modifiedTime desc",
+      maxFiles: Math.max(GOOGLE_DRIVE_SYNC_PAGE_SIZE, GOOGLE_DRIVE_SYNC_MEMORY_LIMIT - filesById.size)
+    });
+    for (const file of files) {
+      filesById.set(file.id, file);
+      if (filesById.size >= GOOGLE_DRIVE_SYNC_MEMORY_LIMIT) {
+        break;
+      }
+    }
+  }
+  const files = Array.from(filesById.values()).slice(0, GOOGLE_DRIVE_SYNC_MEMORY_LIMIT);
   const memories: SourceMemory[] = [];
   for (const file of files) {
     const content = await readGoogleDriveFileText(accessToken, file);
@@ -1538,6 +1602,7 @@ interface GoogleDriveFile {
   modifiedTime?: string;
   webViewLink?: string;
   size?: string;
+  parents?: string[];
 }
 
 interface MicrosoftEmailAddress {
@@ -1679,5 +1744,6 @@ async function supabaseRequest<T>(path: string, init: RequestInit, config: { url
   if (response.status === 204) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  const text = await response.text();
+  return text ? (JSON.parse(text) as T) : (undefined as T);
 }
