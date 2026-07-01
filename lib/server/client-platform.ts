@@ -88,6 +88,19 @@ export type ClientBillingStatus = {
   upgradePlans: ClientStoragePlan[];
 };
 
+export type ClientTrainingFile = {
+  name: string;
+  size: number;
+  type: string;
+  path: string;
+  storedName?: string;
+  openaiFileId?: string;
+  openaiFileBytes?: number;
+  openaiFilePurpose?: string;
+  vectorStoreFileStatus?: string;
+  vectorStoreFileBatchId?: string;
+};
+
 export type ClientTrainingJob = {
   jobId: string;
   status: string;
@@ -103,7 +116,8 @@ export type ClientTrainingJob = {
   estimatedMinutes: number;
   estimatedCompletionAt: string;
   remainingSeconds: number;
-  files?: Array<{ name: string; size: number; type: string; path: string }>;
+  vectorStoreId?: string;
+  files?: ClientTrainingFile[];
 };
 
 export type ClientUploadResult = ClientTrainingJob & {
@@ -656,8 +670,71 @@ function trainingJobFromRow(row: TrainingJobRow): ClientTrainingJob {
     estimatedMinutes,
     estimatedCompletionAt,
     remainingSeconds,
-    files: Array.isArray(manifest.files) ? (manifest.files as ClientTrainingJob["files"]) : undefined
+    vectorStoreId: typeof manifest.openaiVectorStoreId === "string" ? manifest.openaiVectorStoreId : undefined,
+    files: normalizeClientTrainingFiles(manifest)
   };
+}
+
+function normalizeClientTrainingFiles(manifest: Record<string, unknown>): ClientTrainingFile[] | undefined {
+  const byKey = new Map<string, ClientTrainingFile>();
+  const baseFiles = Array.isArray(manifest.files) ? manifest.files : [];
+  for (const item of baseFiles) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const name = String(record.name ?? "").trim();
+    const path = String(record.path ?? record.storagePath ?? "").trim();
+    if (!name && !path) {
+      continue;
+    }
+    const file: ClientTrainingFile = {
+      name: name || path.split("/").pop() || "Uploaded memory",
+      size: numberFromUnknown(record.size),
+      type: String(record.type ?? "application/octet-stream"),
+      path
+    };
+    byKey.set(file.path || file.name, file);
+  }
+
+  const openaiFiles = Array.isArray(manifest.openaiFiles) ? manifest.openaiFiles : [];
+  for (const item of openaiFiles) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const storagePath = String(record.storagePath ?? record.path ?? "").trim();
+    const name = String(record.name ?? record.storedName ?? "").trim();
+    const key = storagePath || name;
+    if (!key) {
+      continue;
+    }
+    const existing = byKey.get(key) ?? {
+      name: name || storagePath.split("/").pop() || "Indexed memory",
+      size: numberFromUnknown(record.openaiFileBytes),
+      type: "text/plain",
+      path: storagePath
+    };
+    byKey.set(key, {
+      ...existing,
+      storedName: typeof record.storedName === "string" ? record.storedName : existing.storedName,
+      openaiFileId: typeof record.openaiFileId === "string" ? record.openaiFileId : existing.openaiFileId,
+      openaiFileBytes: numberFromUnknown(record.openaiFileBytes) || existing.openaiFileBytes,
+      openaiFilePurpose: typeof record.openaiFilePurpose === "string" ? record.openaiFilePurpose : existing.openaiFilePurpose,
+      vectorStoreFileStatus: typeof record.vectorStoreFileStatus === "string" ? record.vectorStoreFileStatus : existing.vectorStoreFileStatus,
+      vectorStoreFileBatchId: typeof record.vectorStoreFileBatchId === "string" ? record.vectorStoreFileBatchId : existing.vectorStoreFileBatchId
+    });
+  }
+
+  const files = Array.from(byKey.values());
+  return files.length > 0 ? files : undefined;
+}
+
+function numberFromUnknown(value: unknown): number {
+  if (typeof value === "number" || typeof value === "string") {
+    return toNumber(value);
+  }
+  return 0;
 }
 
 function estimateTrainingMinutes(bytes: number, fileCount: number): number {

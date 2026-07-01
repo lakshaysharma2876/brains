@@ -4,6 +4,7 @@ import { loadChatMemoryContext, normalizeClientHistory, rememberChatTurn } from 
 import { getBrainStore, isChatModel } from "@/lib/server/store";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   if (!isTongClientAuthorized(request)) {

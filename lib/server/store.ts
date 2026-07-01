@@ -4,11 +4,13 @@ import { createChatResponse } from "@/lib/core/chat";
 import { calculateEmbeddingCost, calculateModelCost, EMBEDDING_PRICING, MODEL_PRICING } from "@/lib/core/cost";
 import { exportFineTuneJsonl, exportRagEvalJsonl } from "@/lib/core/export";
 import { activateGraphForQuery, buildSemanticGraph } from "@/lib/core/graph";
-import { chunkDocuments, ingestText, parseMbox } from "@/lib/core/ingestion";
+import { stableHash } from "@/lib/core/embedding";
+import { chunkDocuments, inferTags, ingestText, parseMbox } from "@/lib/core/ingestion";
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
 import { getAssistantFallbackName, getClientId, getClientName } from "@/lib/server/client-os";
+import { listClientTrainingJobs, type ClientTrainingFile, type ClientTrainingJob } from "@/lib/server/client-platform";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
@@ -75,7 +77,8 @@ class BrainStore {
   private indexStatus: CorpusIndexStatus;
   private styleProfile: StyleProfile | null;
   private trainingExamples: TrainingExample[];
-  private readonly vectorStoreId: string | null;
+  private vectorStoreId: string | null;
+  private lastTrainingHydratedAt = 0;
   private skills: SkillDefinition[] = parseSkillsMarkdown(`# ${getAssistantFallbackName()} Voice
 ${getAssistantFallbackName()} is ${getClientName()}'s private second brain. Be helpful to the client and their team while keeping factual claims grounded in retrieved memories.
 
@@ -98,7 +101,17 @@ If the corpus has not been indexed or no strong source match exists, say that in
   }
 
   static async create(): Promise<BrainStore> {
-    return new BrainStore(await loadBrainIndex());
+    const store = new BrainStore(await loadBrainIndex());
+    await store.refreshFromBrainHqTrainingJobs({ force: true, processQueued: true });
+    return store;
+  }
+
+  async refreshFromBrainHqTrainingJobs(options: { force?: boolean; processQueued?: boolean } = {}): Promise<void> {
+    if (!options.force && Date.now() - this.lastTrainingHydratedAt < 10_000) {
+      return;
+    }
+    this.lastTrainingHydratedAt = Date.now();
+    await this.hydrateFromBrainHqTrainingJobs(Boolean(options.processQueued));
   }
 
   snapshot(): BrainSnapshot {
@@ -114,9 +127,11 @@ If the corpus has not been indexed or no strong source match exists, say that in
     const indexedChunkCount = this.index?.corpus.chunkCount ?? this.chunks.length;
     const nextStep = this.index
       ? "Real corpus index loaded."
-      : this.vectorStoreId
-        ? "Vector memory is connected. The visual map appears after uploaded files or connected sources finish training."
-        : "No source memory is indexed yet. Upload files or connect sources, then run training for this client.";
+      : this.vectorStoreId && this.documents.length > 0
+        ? "Vector memory is connected and uploaded files are available in the visual map."
+        : this.vectorStoreId
+          ? "Vector memory is connected. The visual map appears after uploaded files or connected sources finish training."
+          : "No source memory is indexed yet. Upload files or connect sources, then run training for this client.";
 
     return {
       graph: this.graph,
@@ -185,6 +200,8 @@ If the corpus has not been indexed or no strong source match exists, say that in
             count: 0
           } satisfies { name: string; path: string; bytes: number; type: SourceType; count: number });
         existing.count += 1;
+        existing.bytes += numericMetadata(document.metadata.bytes);
+        existing.path = String(document.metadata.path ?? document.metadata.storagePath ?? existing.path);
         grouped.set(name, existing);
       }
       return Array.from(grouped.values()).map((source) => ({
@@ -355,18 +372,54 @@ If the corpus has not been indexed or no strong source match exists, say that in
     this.chunks = chunkDocuments(this.documents, { maxTokens: 80 });
     this.graph = buildSemanticGraph(this.documents, this.chunks);
   }
+
+  private async hydrateFromBrainHqTrainingJobs(processQueued: boolean): Promise<void> {
+    if (this.index?.documents.length) {
+      return;
+    }
+
+    let jobs: ClientTrainingJob[];
+    try {
+      jobs = await listClientTrainingJobs(75, { processQueued });
+    } catch {
+      return;
+    }
+
+    const vectorStoreId = jobs.find((job) => job.vectorStoreId)?.vectorStoreId;
+    if (vectorStoreId && !this.vectorStoreId) {
+      this.vectorStoreId = vectorStoreId;
+      this.indexStatus = "ready";
+    }
+
+    const documents = documentsFromTrainingJobs(jobs);
+    if (documents.length === 0) {
+      return;
+    }
+
+    const platformDocumentIds = new Set(documents.map((document) => document.id));
+    const nonPlatformDocuments = this.documents.filter((document) => !platformDocumentIds.has(document.id) && document.metadata.brainhqTrainingJob !== true);
+    this.documents = [...documents, ...nonPlatformDocuments];
+    this.indexStatus = "ready";
+    this.rebuild();
+  }
 }
 
 let storePromise: Promise<BrainStore> | null = null;
 
 export async function getBrainStore(): Promise<BrainStore> {
   storePromise ??= BrainStore.create();
-  return storePromise;
+  const store = await storePromise;
+  await store.refreshFromBrainHqTrainingJobs();
+  return store;
+}
+
+export function resetBrainStore(): void {
+  resetBrainIndexCacheForTests();
+  storePromise = null;
 }
 
 export function resetBrainStoreForTests(): void {
-  resetBrainIndexCacheForTests();
-  storePromise = BrainStore.create();
+  resetBrainStore();
 }
 
 export function isChatModel(model: string): model is ChatModel {
@@ -392,6 +445,108 @@ function getNeighbors(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]) {
 
 function cleanSourceName(sourcePath: string): string {
   return sourcePath.split(/[\\/]/).filter(Boolean).pop() ?? sourcePath;
+}
+
+function documentsFromTrainingJobs(jobs: ClientTrainingJob[]): KnowledgeDocument[] {
+  const documents: KnowledgeDocument[] = [];
+  for (const job of jobs) {
+    for (const file of job.files ?? []) {
+      const document = documentFromTrainingFile(job, file);
+      if (document) {
+        documents.push(document);
+      }
+    }
+  }
+  return documents;
+}
+
+function documentFromTrainingFile(job: ClientTrainingJob, file: ClientTrainingFile): KnowledgeDocument | null {
+  const name = file.name?.trim() || file.storedName?.trim() || file.path.split("/").pop() || "";
+  if (!name) {
+    return null;
+  }
+  const bytes = file.openaiFileBytes || file.size || 0;
+  const status = file.vectorStoreFileStatus || job.status;
+  const vectorLine = job.vectorStoreId ? `OpenAI vector store: ${job.vectorStoreId}` : "OpenAI vector store pending";
+  const content = [
+    `# ${name}`,
+    "",
+    `${name} was uploaded to ${getClientName()}'s BrainHQ memory.`,
+    `Training job: ${job.jobId}`,
+    `Training status: ${job.status}`,
+    `Vector file status: ${status}`,
+    vectorLine,
+    file.openaiFileId ? `OpenAI file: ${file.openaiFileId}` : "",
+    job.notes ? `Training notes: ${job.notes}` : "",
+    `Storage path: ${file.path || "not recorded"}`,
+    `File size: ${bytes} bytes`
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return {
+    id: `training-${stableHash(`${job.jobId}:${file.path || name}`).toString(16)}`,
+    title: titleFromFileName(name),
+    content,
+    sourceType: sourceTypeFromFile(name, file.type),
+    sourceName: name,
+    createdAt: job.updatedAt || job.createdAt,
+    tags: inferTags(`${name}\n${job.notes}\n${file.type}`),
+    metadata: {
+      bytes,
+      brainhqTrainingJob: true,
+      path: file.path,
+      jobId: job.jobId,
+      jobStatus: job.status,
+      vectorStoreId: job.vectorStoreId,
+      openaiFileId: file.openaiFileId,
+      vectorStoreFileStatus: status,
+      storedName: file.storedName
+    }
+  };
+}
+
+function sourceTypeFromFile(fileName: string, mimeType: string): SourceType {
+  const lower = fileName.toLowerCase();
+  if (mimeType.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic)$/i.test(lower)) {
+    return "image";
+  }
+  if (mimeType.includes("pdf") || lower.endsWith(".pdf")) {
+    return "pdf";
+  }
+  if (/\.(doc|docx)$/i.test(lower)) {
+    return "doc";
+  }
+  if (/\.(csv|json|xlsx?|numbers)$/i.test(lower)) {
+    return "structured";
+  }
+  if (/\.(mbox|eml|pst|ost)$/i.test(lower)) {
+    return "email";
+  }
+  if (/\.(txt|md|rtf)$/i.test(lower)) {
+    return "text";
+  }
+  return "text";
+}
+
+function titleFromFileName(fileName: string): string {
+  return fileName
+    .replace(/\.[a-z0-9]+$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 90) || fileName;
+}
+
+function numericMetadata(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
 }
 
 function createQueryPlaceholder(question: string): GraphNode {
