@@ -16,6 +16,7 @@ import {
   MessageSquare,
   RefreshCw,
   Save,
+  Search,
   Settings,
   UploadCloud,
   Users,
@@ -159,6 +160,7 @@ export function ClientSettingsPanel({
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploadNotes, setUploadNotes] = useState("");
   const [sourceNotices, setSourceNotices] = useState<Record<string, { tone: "success" | "error" | "info"; text: string }>>({});
+  const [resourceFilter, setResourceFilter] = useState("");
   const [resourcePicker, setResourcePicker] = useState<{
     connector: ConnectorStatus;
     account?: ConnectorAccountStatus;
@@ -173,6 +175,16 @@ export function ClientSettingsPanel({
   const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
   const uploadBytes = useMemo(() => uploadFiles.reduce((sum, file) => sum + file.size, 0), [uploadFiles]);
   const assistantLabel = draftName.trim() || DEFAULT_ASSISTANT_NAME;
+  const selectableResources = useMemo(() => resourcePicker?.resources.filter((resource) => resource.type !== "all") ?? [], [resourcePicker]);
+  const visibleResources = useMemo(() => {
+    const query = resourceFilter.trim().toLowerCase();
+    if (!query) {
+      return selectableResources;
+    }
+    return selectableResources.filter((resource) =>
+      [resource.label, resource.description, resource.type].filter(Boolean).some((value) => String(value).toLowerCase().includes(query))
+    );
+  }, [resourceFilter, selectableResources]);
 
   useEffect(() => {
     let alive = true;
@@ -315,6 +327,7 @@ export function ClientSettingsPanel({
       return;
     }
     setMessage("");
+    setResourceFilter("");
     setResourcePicker({
       connector,
       account: selectedAccount,
@@ -411,6 +424,23 @@ export function ClientSettingsPanel({
         : [...current.selectedIds, resourceId];
       return { ...current, mode: "selected", selectedIds: selected.filter((candidate) => candidate !== "all") };
     });
+  }
+
+  function selectVisibleResources() {
+    setResourcePicker((current) => {
+      if (!current) {
+        return current;
+      }
+      const selected = new Set(current.selectedIds.filter((candidate) => candidate !== "all"));
+      for (const resource of visibleResources) {
+        selected.add(resource.id);
+      }
+      return { ...current, mode: "selected", selectedIds: Array.from(selected) };
+    });
+  }
+
+  function clearSelectedResources() {
+    setResourcePicker((current) => (current ? { ...current, mode: "selected", selectedIds: [] } : current));
   }
 
   function mergeUploadFiles(files: File[]) {
@@ -633,42 +663,81 @@ export function ClientSettingsPanel({
                     </button>
                   </div>
 
-                  <div className="thin-scrollbar mt-4 max-h-64 space-y-2 overflow-auto pr-1">
-                    {resourcePicker.resources
-                      .filter((resource) => resource.type !== "all")
-                      .map((resource) => {
-                        const checked = resourcePicker.selectedIds.includes(resource.id);
-                        return (
-                          <label
-                            key={resource.id}
-                            className={[
-                              "flex cursor-pointer items-start gap-3 rounded-md border p-3 text-xs",
-                              checked
-                                ? "border-cyan/45 bg-cyan/[0.07] text-mist"
-                                : "border-line bg-black/18 text-muted hover:border-white/20 hover:text-mist"
-                            ].join(" ")}
-                          >
-                            <input
-                              checked={checked}
-                              className="mt-0.5 h-4 w-4 accent-[rgb(var(--color-amber))]"
-                              disabled={resourcePicker.mode !== "selected"}
-                              onChange={() => toggleResource(resource.id)}
-                              type="checkbox"
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-2 font-medium">
-                                <FolderOpen className="h-3.5 w-3.5 text-amber" />
-                                <span className="truncate">{resource.label}</span>
-                                {typeof resource.count === "number" ? <span className="ml-auto text-muted">{resource.count.toLocaleString()}</span> : null}
+                  <div className="mt-4 rounded-md border border-line bg-black/15 p-3">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <label className="relative block min-w-0 flex-1">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                        <input
+                          className="h-10 w-full rounded-md border border-line bg-black/25 pl-9 pr-3 text-sm text-mist outline-none placeholder:text-muted focus:border-amber/55"
+                          onChange={(event) => setResourceFilter(event.target.value)}
+                          placeholder="Search folders, files, labels, channels..."
+                          value={resourceFilter}
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          className="h-9 rounded-md border border-line px-3 text-xs text-muted hover:text-mist disabled:opacity-50"
+                          disabled={visibleResources.length === 0}
+                          onClick={selectVisibleResources}
+                          type="button"
+                        >
+                          Select visible
+                        </button>
+                        <button
+                          className="h-9 rounded-md border border-line px-3 text-xs text-muted hover:text-mist disabled:opacity-50"
+                          disabled={resourcePicker.selectedIds.length === 0}
+                          onClick={clearSelectedResources}
+                          type="button"
+                        >
+                          Clear
+                        </button>
+                        <span className="text-xs text-muted">
+                          {visibleResources.length.toLocaleString()} shown / {selectableResources.length.toLocaleString()} total
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="thin-scrollbar mt-3 max-h-[42vh] min-h-52 overflow-auto pr-1">
+                      <div className="grid gap-2 xl:grid-cols-2">
+                        {visibleResources.map((resource) => {
+                          const checked = resourcePicker.selectedIds.includes(resource.id);
+                          return (
+                            <label
+                              key={resource.id}
+                              className={[
+                                "flex min-w-0 cursor-pointer items-start gap-3 rounded-md border p-3 text-xs",
+                                checked
+                                  ? "border-cyan/45 bg-cyan/[0.07] text-mist"
+                                  : "border-line bg-black/18 text-muted hover:border-white/20 hover:text-mist"
+                              ].join(" ")}
+                            >
+                              <input
+                                checked={checked}
+                                className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--color-amber))]"
+                                disabled={resourcePicker.mode !== "selected"}
+                                onChange={() => toggleResource(resource.id)}
+                                type="checkbox"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex min-w-0 items-center gap-2 font-medium">
+                                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber" />
+                                  <span className="truncate">{resource.label}</span>
+                                  <span className="ml-auto shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] uppercase text-muted">{resource.type}</span>
+                                  {typeof resource.count === "number" ? <span className="shrink-0 text-muted">{resource.count.toLocaleString()}</span> : null}
+                                </span>
+                                {resource.description ? <span className="mt-1 block truncate text-muted">{resource.description}</span> : null}
                               </span>
-                              {resource.description ? <span className="mt-1 block text-muted">{resource.description}</span> : null}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    {!resourcePicker.resources.some((resource) => resource.type !== "all") ? (
-                      <div className="rounded-md border border-line bg-black/20 p-3 text-xs text-muted">No selectable resources were returned by this provider.</div>
-                    ) : null}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {selectableResources.length === 0 ? (
+                        <div className="rounded-md border border-line bg-black/20 p-3 text-xs text-muted">No selectable resources were returned by this provider.</div>
+                      ) : null}
+                      {selectableResources.length > 0 && visibleResources.length === 0 ? (
+                        <div className="rounded-md border border-line bg-black/20 p-3 text-xs text-muted">No sources match this search.</div>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
