@@ -135,6 +135,31 @@ type UploadsResponse = {
   jobs: ClientTrainingJob[];
 };
 
+type SignedUploadFile = {
+  name: string;
+  size: number;
+  type: string;
+  path: string;
+  signedUrl: string;
+};
+
+type SignedUploadSession = {
+  jobId: string;
+  uploadDirectory: string;
+  files: SignedUploadFile[];
+};
+
+type SignedUploadResponse = {
+  session?: SignedUploadSession;
+  error?: string;
+};
+
+type CompleteUploadResponse = {
+  job?: ClientTrainingJob;
+  storage?: ClientBillingStatus;
+  error?: string;
+};
+
 export function ClientSettingsPanel({
   assistantName,
   onAssistantNameChange,
@@ -459,15 +484,53 @@ export function ClientSettingsPanel({
     setUploading(true);
     setUploadMessage("");
     try {
-      const formData = new FormData();
-      uploadFiles.forEach((file) => formData.append("files", file, file.name));
-      formData.append("notes", uploadNotes.trim());
-      const response = await fetch("/api/client/uploads", {
+      setUploadMessage("Preparing secure storage upload...");
+      const signResponse = await fetch("/api/client/uploads/sign", {
         method: "POST",
-        body: formData
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          files: uploadFiles.map((file) => ({
+            name: file.name,
+            size: file.size,
+            type: file.type || "application/octet-stream",
+            lastModified: file.lastModified
+          }))
+        })
       });
-      const json = (await response.json().catch(() => null)) as { job?: ClientTrainingJob; storage?: ClientBillingStatus; error?: string } | null;
-      if (!response.ok || !json?.job) {
+      const signedJson = (await signResponse.json().catch(() => null)) as SignedUploadResponse | null;
+      if (!signResponse.ok || !signedJson?.session) {
+        throw new Error(signedJson?.error ?? "Could not prepare secure storage upload.");
+      }
+
+      const signedFiles = signedJson.session.files;
+      if (signedFiles.length !== uploadFiles.length) {
+        throw new Error("Storage prepared a different number of files than selected.");
+      }
+
+      for (let index = 0; index < uploadFiles.length; index += 1) {
+        const file = uploadFiles[index];
+        const signedFile = signedFiles[index];
+        setUploadMessage(`Uploading ${index + 1} of ${uploadFiles.length}: ${file.name}`);
+        await uploadFileToSignedStorage(file, signedFile);
+      }
+
+      setUploadMessage("Queueing uploaded files for memory training...");
+      const completeResponse = await fetch("/api/client/uploads/complete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jobId: signedJson.session.jobId,
+          notes: uploadNotes.trim(),
+          files: signedFiles.map((file) => ({
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            path: file.path
+          }))
+        })
+      });
+      const json = (await completeResponse.json().catch(() => null)) as CompleteUploadResponse | null;
+      if (!completeResponse.ok || !json?.job) {
         throw new Error(json?.error ?? "Could not queue this training upload.");
       }
       const queuedJob = json.job;
@@ -480,6 +543,20 @@ export function ClientSettingsPanel({
       setUploadMessage(error instanceof Error ? error.message : "Could not queue this training upload.");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function uploadFileToSignedStorage(file: File, signedFile: SignedUploadFile) {
+    const uploadBody = new FormData();
+    uploadBody.append("cacheControl", "3600");
+    uploadBody.append("", file, file.name);
+    const response = await fetch(signedFile.signedUrl, {
+      method: "PUT",
+      body: uploadBody
+    });
+    if (!response.ok) {
+      const message = await response.text().catch(() => "");
+      throw new Error(`Storage upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
     }
   }
 
