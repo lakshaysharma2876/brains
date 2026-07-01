@@ -592,29 +592,26 @@ export async function listConnectorResources(provider: ClientConnectorId, connec
       }
     ];
   }
-  const accessToken = decryptSecret(connection.accessTokenEncrypted);
-  if (!accessToken) {
-    throw new Error(`${provider} does not have a usable access token.`);
-  }
-
-  switch (provider) {
-    case "gmail":
-      return listGmailResources(accessToken);
-    case "google-drive":
-      return listGoogleDriveResources(accessToken);
-    case "outlook":
-      return listOutlookResources(accessToken);
-    case "onedrive":
-      return listOneDriveResources(accessToken);
-    case "teams":
-      return listTeamsResources(accessToken);
-    case "slack":
-      return listSlackResources(accessToken);
-    case "monday":
-      return listMondayResources(accessToken);
-    default:
-      return [];
-  }
+  return withProviderAccessToken(connection, async (accessToken) => {
+    switch (provider) {
+      case "gmail":
+        return listGmailResources(accessToken);
+      case "google-drive":
+        return listGoogleDriveResources(accessToken);
+      case "outlook":
+        return listOutlookResources(accessToken);
+      case "onedrive":
+        return listOneDriveResources(accessToken);
+      case "teams":
+        return listTeamsResources(accessToken);
+      case "slack":
+        return listSlackResources(accessToken);
+      case "monday":
+        return listMondayResources(accessToken);
+      default:
+        return [];
+    }
+  });
 }
 
 export async function saveConnectorSelection(
@@ -796,6 +793,9 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
   const expiresAt =
     typeof token.expires_in === "number" ? new Date(Date.now() + Math.max(token.expires_in - 60, 0) * 1000).toISOString() : null;
   const accessToken = token.access_token ?? token.authed_user?.access_token;
+  const existingConnection = (await listClientConnections()).find(
+    (connection) => connection.provider === connector.id && connection.providerAccountId === profile.id
+  );
   return {
     clientId: getClientId(),
     provider: connector.id,
@@ -812,7 +812,7 @@ export async function exchangeConnectorCode(connector: SourceConnectorDefinition
     resourceSnapshot: [],
     rawMetadata: { oauthProvider: connector.oauthProvider, profile },
     accessTokenEncrypted: encryptSecret(accessToken),
-    refreshTokenEncrypted: encryptSecret(token.refresh_token)
+    refreshTokenEncrypted: token.refresh_token ? encryptSecret(token.refresh_token) : (existingConnection?.refreshTokenEncrypted ?? null)
   };
 }
 
@@ -977,6 +977,94 @@ async function readProviderProfile(connector: SourceConnectorDefinition, token: 
   const id = profile.sub ?? profile.id ?? connector.id;
   const label = profile.email ?? profile.mail ?? profile.userPrincipalName ?? profile.name ?? profile.displayName ?? `${connector.label} account`;
   return { id, label };
+}
+
+async function withProviderAccessToken<T>(
+  connection: ClientSourceConnection,
+  action: (accessToken: string, connection: ClientSourceConnection) => Promise<T>
+): Promise<T> {
+  let active = await ensureFreshProviderAccessToken(connection);
+  try {
+    return await action(active.accessToken, active.connection);
+  } catch (error) {
+    if (!isInvalidProviderCredentialError(error) || !canRefreshProviderToken(active.connection)) {
+      throw error;
+    }
+    active = await refreshProviderAccessToken(active.connection);
+    return action(active.accessToken, active.connection);
+  }
+}
+
+async function ensureFreshProviderAccessToken(
+  connection: ClientSourceConnection
+): Promise<{ accessToken: string; connection: ClientSourceConnection }> {
+  const accessToken = decryptSecret(connection.accessTokenEncrypted);
+  if (!accessToken) {
+    throw new Error(`${connection.provider} does not have a usable access token.`);
+  }
+  const expiresAt = connection.expiresAt ? new Date(connection.expiresAt).getTime() : null;
+  if (expiresAt && expiresAt <= Date.now() + 2 * 60 * 1000 && canRefreshProviderToken(connection)) {
+    return refreshProviderAccessToken(connection);
+  }
+  return { accessToken, connection };
+}
+
+function canRefreshProviderToken(connection: ClientSourceConnection): boolean {
+  const connector = getSourceConnector(connection.provider);
+  return Boolean(connector?.tokenUrl && connector.oauthProvider !== "slack" && connector.oauthProvider !== "monday" && connection.refreshTokenEncrypted);
+}
+
+async function refreshProviderAccessToken(
+  connection: ClientSourceConnection
+): Promise<{ accessToken: string; connection: ClientSourceConnection }> {
+  const connector = getSourceConnector(connection.provider);
+  const refreshToken = decryptSecret(connection.refreshTokenEncrypted);
+  const clientId = connector ? readClientId(connector) : undefined;
+  const clientSecret = connector ? readClientSecret(connector) : undefined;
+  if (!connector?.tokenUrl || !refreshToken || !clientId || !clientSecret) {
+    throw new Error(`${connection.provider} needs to be reconnected before it can sync again.`);
+  }
+
+  const response = await fetch(connector.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token"
+    })
+  });
+  const token = (await response.json().catch(() => ({}))) as TokenResponse;
+  const accessToken = token.access_token ?? token.authed_user?.access_token;
+  if (!response.ok || token.ok === false || token.error || !accessToken) {
+    throw new Error(`${connection.provider} needs to be reconnected. Token refresh failed.`);
+  }
+
+  const refreshedAt = new Date().toISOString();
+  const expiresAt =
+    typeof token.expires_in === "number" ? new Date(Date.now() + Math.max(token.expires_in - 60, 0) * 1000).toISOString() : connection.expiresAt;
+  const refreshed = await upsertClientConnection({
+    ...connection,
+    accessTokenEncrypted: encryptSecret(accessToken),
+    refreshTokenEncrypted: token.refresh_token ? encryptSecret(token.refresh_token) : connection.refreshTokenEncrypted,
+    expiresAt,
+    rawMetadata: {
+      ...(connection.rawMetadata ?? {}),
+      latestTokenRefreshAt: refreshedAt
+    }
+  });
+  return { accessToken, connection: refreshed };
+}
+
+function isInvalidProviderCredentialError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("Provider request failed: 401") ||
+    message.includes("Invalid Credentials") ||
+    message.includes("invalid authentication credentials") ||
+    message.includes("invalid_grant")
+  );
 }
 
 function encryptSecret(value: string | undefined): string | null {
@@ -1156,32 +1244,30 @@ async function fetchConnectionMemories(connection: ClientSourceConnection): Prom
   if (connection.provider === "files") {
     return [];
   }
-  const accessToken = decryptSecret(connection.accessTokenEncrypted);
-  if (!accessToken) {
-    throw new Error(`${connection.provider} does not have a usable access token.`);
-  }
-  const resourceIds = selectedResourceIds(connection);
-  if (resourceIds && resourceIds.length === 0) {
-    return [];
-  }
-  switch (connection.provider) {
-    case "gmail":
-      return fetchGmailMemories(accessToken, resourceIds);
-    case "google-drive":
-      return fetchGoogleDriveMemories(accessToken, connection);
-    case "outlook":
-      return fetchOutlookMemories(accessToken, resourceIds);
-    case "onedrive":
-      return fetchOneDriveMemories(accessToken, resourceIds);
-    case "teams":
-      return fetchTeamsMemories(accessToken, resourceIds);
-    case "slack":
-      return fetchSlackMemories(accessToken, resourceIds);
-    case "monday":
-      return fetchMondayMemories(accessToken, resourceIds);
-    default:
+  return withProviderAccessToken(connection, async (accessToken) => {
+    const resourceIds = selectedResourceIds(connection);
+    if (resourceIds && resourceIds.length === 0) {
       return [];
-  }
+    }
+    switch (connection.provider) {
+      case "gmail":
+        return fetchGmailMemories(accessToken, resourceIds);
+      case "google-drive":
+        return fetchGoogleDriveMemories(accessToken, connection);
+      case "outlook":
+        return fetchOutlookMemories(accessToken, resourceIds);
+      case "onedrive":
+        return fetchOneDriveMemories(accessToken, resourceIds);
+      case "teams":
+        return fetchTeamsMemories(accessToken, resourceIds);
+      case "slack":
+        return fetchSlackMemories(accessToken, resourceIds);
+      case "monday":
+        return fetchMondayMemories(accessToken, resourceIds);
+      default:
+        return [];
+    }
+  });
 }
 
 function selectedResourceIds(connection: ClientSourceConnection): string[] | null {
