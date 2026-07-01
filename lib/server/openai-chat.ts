@@ -3,7 +3,7 @@ import type { ChatCitation } from "@/lib/core/chat";
 import type { ChatModel } from "@/lib/core/cost";
 import type { SkillDefinition, StyleProfile } from "@/lib/core/types";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
-import { getAssistantFallbackName, getClientName } from "@/lib/server/client-os";
+import { getAssistantFallbackName, getClientName, getSourceConnectors } from "@/lib/server/client-os";
 
 export interface GroundedAnswerRequest {
   question: string;
@@ -58,6 +58,7 @@ export async function generateGroundedAnswer({
   const modelName = process.env.OPENAI_CHAT_MODEL ?? model;
   const assistantName = getAssistantFallbackName();
   const clientName = getClientName();
+  const liveSources = getSourceConnectors();
   const system = [
     `You are ${assistantName}, ${clientName}'s private second brain for their team.`,
     `You should naturally remember that you are ${clientName}'s second brain, and your assistant name is ${assistantName}.`,
@@ -67,7 +68,8 @@ export async function generateGroundedAnswer({
     "If the sources do not contain the answer, say that directly.",
     "Use conversation memory only to understand the user's current thread, preferences, and pronouns. Do not treat chat memory as source evidence.",
     `When style profile data exists, write in ${clientName}'s observed concise style, but do not invent facts.`,
-    "Include practical next actions when the sources support them."
+    "Include practical next actions when the sources support them.",
+    `You have access to all the linked live sources that you can view from ${liveSources} from the settings section, you should be able to query these sources according to ${clientName} questions and answer them properly`,
   ].join(" ");
   const memoryText = citations
     .map(
