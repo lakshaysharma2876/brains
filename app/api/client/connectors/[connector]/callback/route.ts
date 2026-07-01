@@ -5,6 +5,7 @@ import {
   getClientPath,
   getSourceConnector,
   isClientConnectorId,
+  resolveConnectorRedirectUri,
   upsertClientConnection,
   verifyConnectorState
 } from "@/lib/server/client-os";
@@ -35,7 +36,7 @@ export async function GET(request: Request, context: { params: Promise<{ connect
     if (!connector) {
       throw new Error("Unknown connector.");
     }
-    const redirectUri = `${clientBaseUrl(request)}/api/client/connectors/${connector.id}/callback`;
+    const redirectUri = resolveConnectorRedirectUri(request, connector.id, url.searchParams.get("oauthRedirectUri"));
     await upsertClientConnection(await exchangeConnectorCode(connector, code, redirectUri));
     const successUrl = new URL(verified.returnTo, clientBaseUrl(request));
     successUrl.searchParams.set("source", connector.id);

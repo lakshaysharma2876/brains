@@ -72,9 +72,10 @@ The schema stores:
 For Google Cloud, Microsoft Entra, Slack, and any provider that asks for web origins, add these production origins:
 
 ```text
-https://tong.brainhq.zip
 https://brainhq.zip
 ```
+
+Client subdomains do not need to be added as Google redirect origins. The client OS starts OAuth from `client.brainhq.zip`, but all provider callbacks return to BrainHQ first and are relayed back to the correct client from signed state.
 
 For temporary testing on the current Vercel preview shown in the browser, add this only while testing that preview:
 
@@ -82,24 +83,24 @@ For temporary testing on the current Vercel preview shown in the browser, add th
 https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app
 ```
 
-Every future client deployment needs its own origin on BrainHQ:
+Every future client deployment still gets its own app origin, but do not add each one to Google unless you bypass the central BrainHQ relay:
 
 ```text
 https://CLIENT-SLUG.brainhq.zip
 ```
 
-### Tong Client OS Redirect URLs
+### Client OS Redirect URLs
 
-Add these redirect URLs for the current Tong Guan client OS:
+Add these redirect URLs once. They work for Tong and every future `CLIENT-SLUG.brainhq.zip` client because BrainHQ relays the callback to the right client app:
 
 ```text
-https://tong.brainhq.zip/api/client/connectors/gmail/callback
-https://tong.brainhq.zip/api/client/connectors/google-drive/callback
-https://tong.brainhq.zip/api/client/connectors/outlook/callback
-https://tong.brainhq.zip/api/client/connectors/onedrive/callback
-https://tong.brainhq.zip/api/client/connectors/teams/callback
-https://tong.brainhq.zip/api/client/connectors/slack/callback
-https://tong.brainhq.zip/api/client/connectors/monday/callback
+https://brainhq.zip/api/client/connectors/gmail/callback
+https://brainhq.zip/api/client/connectors/google-drive/callback
+https://brainhq.zip/api/client/connectors/outlook/callback
+https://brainhq.zip/api/client/connectors/onedrive/callback
+https://brainhq.zip/api/client/connectors/teams/callback
+https://brainhq.zip/api/client/connectors/slack/callback
+https://brainhq.zip/api/client/connectors/monday/callback
 ```
 
 For the current Vercel preview, add these only if you are testing OAuth on that exact preview URL:
@@ -114,7 +115,7 @@ https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.ap
 https://brains-git-codex-second-brain-5a9bb3-misty-interactive-studios.vercel.app/api/client/connectors/monday/callback
 ```
 
-Every future client gets the same callback shape on that client's BrainHQ subdomain:
+Every future client keeps the same local callback route for BrainHQ's relay. These URLs should not be added to Google Cloud; they are internal relay targets:
 
 ```text
 https://CLIENT-SLUG.brainhq.zip/api/client/connectors/gmail/callback

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   buildConnectorAuthorizationUrl,
   clientBaseUrl,
+  clientOAuthRedirectUri,
   createConnectorState,
   getClientPath,
   getSourceConnector,
@@ -32,7 +33,7 @@ export async function GET(request: Request, context: { params: Promise<{ connect
     return NextResponse.json({ error: `${connector.label} OAuth is not configured on this deployment.` }, { status: 409 });
   }
   const baseUrl = clientBaseUrl(request);
-  const redirectUri = `${baseUrl}/api/client/connectors/${connector.id}/callback`;
-  const state = createConnectorState(connector.id);
+  const redirectUri = clientOAuthRedirectUri(connector.id);
+  const state = createConnectorState(connector.id, `${getClientPath()}?settings=connected`, baseUrl);
   return NextResponse.redirect(buildConnectorAuthorizationUrl(connector, redirectUri, state));
 }
