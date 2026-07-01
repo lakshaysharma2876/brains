@@ -1625,6 +1625,7 @@ async function recordConnectorSyncJobForVisualMap(
     clientName: getClientName(),
     packageId: "connector-sync",
     packageName: `${connection.provider} Sync`,
+    triggeredBy: "connector_sync",
     openaiVectorStoreId: vectorStoreId,
     openaiFiles: [
       {
@@ -1659,7 +1660,7 @@ async function recordConnectorSyncJobForVisualMap(
             total_bytes: manifest.totalBytes,
             file_count: files.length,
             notes: `Synced from ${connection.accountLabel}`,
-            triggered_by: "connector_sync",
+            triggered_by: "connected_source",
             scheduled_for: now,
             manifest
           }

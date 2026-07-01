@@ -24,6 +24,7 @@ import {
 
 const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
 const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "BrainHQ";
+const DIRECT_UPLOAD_THRESHOLD_BYTES = 3.5 * 1024 * 1024;
 
 type ConnectorStatus = {
   id: string;
@@ -132,6 +133,24 @@ type BillingResponse = {
 
 type UploadsResponse = {
   jobs: ClientTrainingJob[];
+};
+
+type SignedUploadFile = {
+  name: string;
+  size: number;
+  type: string;
+  path: string;
+  signedUrl: string;
+  token: string;
+};
+
+type SignedUploadResponse = {
+  upload?: {
+    jobId: string;
+    files: SignedUploadFile[];
+  };
+  storage?: ClientBillingStatus;
+  error?: string;
 };
 
 export function ClientSettingsPanel({
@@ -429,17 +448,8 @@ export function ClientSettingsPanel({
     setUploading(true);
     setUploadMessage("");
     try {
-      const formData = new FormData();
-      uploadFiles.forEach((file) => formData.append("files", file, file.name));
-      formData.append("notes", uploadNotes.trim());
-      const response = await fetch("/api/client/uploads", {
-        method: "POST",
-        body: formData
-      });
-      const json = (await response.json().catch(() => null)) as { job?: ClientTrainingJob; storage?: ClientBillingStatus; error?: string } | null;
-      if (!response.ok || !json?.job) {
-        throw new Error(json?.error ?? "Could not queue this training upload.");
-      }
+      const useDirectUpload = uploadBytes > DIRECT_UPLOAD_THRESHOLD_BYTES || uploadFiles.some((file) => file.size > DIRECT_UPLOAD_THRESHOLD_BYTES);
+      const json = useDirectUpload ? await submitDirectUpload(uploadFiles, uploadNotes.trim()) : await submitMultipartUpload(uploadFiles, uploadNotes.trim());
       const queuedJob = json.job;
       setUploadFiles([]);
       setUploadNotes("");
@@ -451,6 +461,74 @@ export function ClientSettingsPanel({
     } finally {
       setUploading(false);
     }
+  }
+
+  async function submitMultipartUpload(files: File[], notes: string): Promise<{ job: ClientTrainingJob; storage?: ClientBillingStatus }> {
+    const formData = new FormData();
+    files.forEach((file) => formData.append("files", file, file.name));
+    formData.append("notes", notes);
+    const response = await fetch("/api/client/uploads", {
+      method: "POST",
+      body: formData
+    });
+    const json = (await response.json().catch(() => null)) as { job?: ClientTrainingJob; storage?: ClientBillingStatus; error?: string } | null;
+    if (!response.ok || !json?.job) {
+      throw new Error(json?.error ?? "Could not queue this training upload.");
+    }
+    return { job: json.job, storage: json.storage };
+  }
+
+  async function submitDirectUpload(files: File[], notes: string): Promise<{ job: ClientTrainingJob; storage?: ClientBillingStatus }> {
+    setUploadMessage("Preparing direct upload...");
+    const signResponse = await fetch("/api/client/uploads/sign", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        files: files.map((file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type || "application/octet-stream"
+        }))
+      })
+    });
+    const signJson = (await signResponse.json().catch(() => null)) as SignedUploadResponse | null;
+    if (!signResponse.ok || !signJson?.upload?.files?.length) {
+      throw new Error(signJson?.error ?? "Could not prepare direct upload.");
+    }
+
+    const signedByName = new Map(signJson.upload.files.map((file) => [`${file.name}:${file.size}:${file.type}`, file]));
+    const uploaded: Array<{ name: string; size: number; type: string; path: string }> = [];
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      const signed = signedByName.get(`${file.name}:${file.size}:${file.type || "application/octet-stream"}`) ?? signJson.upload.files[index];
+      if (!signed) {
+        throw new Error(`Could not prepare ${file.name} for direct upload.`);
+      }
+      setUploadMessage(`Uploading ${index + 1}/${files.length}: ${file.name}`);
+      await uploadToSignedSupabaseUrl(signed, file);
+      uploaded.push({
+        name: file.name,
+        size: file.size,
+        type: file.type || "application/octet-stream",
+        path: signed.path
+      });
+    }
+
+    setUploadMessage("Queueing files for training...");
+    const completeResponse = await fetch("/api/client/uploads/complete", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jobId: signJson.upload.jobId,
+        notes,
+        files: uploaded
+      })
+    });
+    const completeJson = (await completeResponse.json().catch(() => null)) as { job?: ClientTrainingJob; storage?: ClientBillingStatus; error?: string } | null;
+    if (!completeResponse.ok || !completeJson?.job) {
+      throw new Error(completeJson?.error ?? "Could not queue direct upload for training.");
+    }
+    return { job: completeJson.job, storage: completeJson.storage };
   }
 
   async function requestStoragePlan(planId: string) {
@@ -1104,4 +1182,21 @@ function formatDuration(seconds: number) {
     return `${hours}h ${minutes}m`;
   }
   return `${Math.ceil(seconds / 60)}m`;
+}
+
+async function uploadToSignedSupabaseUrl(signed: SignedUploadFile, file: File): Promise<void> {
+  const formData = new FormData();
+  formData.append("cacheControl", "3600");
+  formData.append("", file);
+  const response = await fetch(signed.signedUrl, {
+    method: "PUT",
+    headers: {
+      "x-upsert": "false"
+    },
+    body: formData
+  });
+  if (!response.ok) {
+    const message = await response.text().catch(() => "");
+    throw new Error(`Direct upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
+  }
 }
