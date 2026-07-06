@@ -30,6 +30,7 @@ import { StatusBar } from "./StatusBar";
 import type { ChatModel } from "@/lib/core/cost";
 import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types";
+import {ApiKeyModal} from "./ApiKeyModal";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
   ssr: false,
@@ -116,6 +117,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [chatHistoryError, setChatHistoryError] = useState("");
   const clientMode = mode === "client";
+  const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
   const restoredClientStateRef = useRef(false);
 
@@ -595,12 +597,18 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             expanded={chatExpanded}
             messages={messages}
             onExpandedChange={setChatExpanded}
+            onOpenApiKey={() => setApiKeyOpen(true)}
             pending={queryPending}
             historyCount={chatSessions.length}
             onOpenHistory={() => void openChatHistory()}
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}
           />
+
+          <ApiKeyModal
+    open={apiKeyOpen}
+    onClose={() => setApiKeyOpen(false)}
+/>
           {chatExpanded ? null : <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />}
         </aside>
       </section>
