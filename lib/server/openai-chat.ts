@@ -1,9 +1,9 @@
-import { estimateTokens } from "@/lib/core/embedding";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { ChatModel } from "@/lib/core/cost";
+import { estimateTokens } from "@/lib/core/embedding";
 import type { SkillDefinition, StyleProfile } from "@/lib/core/types";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
-import { getAssistantFallbackName, getClientName, getSourceConnectors } from "@/lib/server/client-os";
+import { getAssistantFallbackName, getClientName, getOpenAIApiKey, getSourceConnectors } from "@/lib/server/client-os";
 
 export interface GroundedAnswerRequest {
   question: string;
@@ -42,6 +42,17 @@ type OpenAIResponse = {
   error?: unknown;
 };
 
+
+async function resolveOpenAIApiKey(): Promise<string | null> {
+  const configuredKey = await getOpenAIApiKey();
+  if (configuredKey?.trim()) {
+    return configuredKey.trim();
+  }
+
+  const envKey = process.env.OPENAI_API_KEY?.trim();
+  return envKey || null;
+}
+
 export async function generateGroundedAnswer({
   question,
   citations,
@@ -50,7 +61,7 @@ export async function generateGroundedAnswer({
   model,
   chatMemory
 }: GroundedAnswerRequest): Promise<GroundedAnswer | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await resolveOpenAIApiKey();
   if (!apiKey || citations.length === 0) {
     return null;
   }
@@ -124,7 +135,7 @@ export async function generateVectorStoreAnswer({
   model,
   chatMemory
 }: Omit<GroundedAnswerRequest, "citations"> & { vectorStoreId: string }): Promise<GroundedAnswer | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await resolveOpenAIApiKey();
   if (!apiKey || !vectorStoreId) {
     return null;
   }
