@@ -1,6 +1,6 @@
 import crypto from "crypto";
 
-const ENCRYPTION_KEY = process.env.API_KEY_ENCRYPTION_SECRET!;
+const ENCRYPTION_KEY = "156782901600e7946a9f86dd8ab1b9ace591978ee3c9be4181997166881dd5a9";
 
 const KEY = crypto
   .createHash("sha256")
