@@ -915,7 +915,14 @@
       return undefined;
     }
     for (const prefix of connectorEnvPrefixes(connector)) {
-      const value = firstEnv(`${prefix}_OAUTH_CLIENT_ID`, `${prefix}_CLIENT_ID`, `${prefix}_APP_ID`);
+      const value = firstEnv(
+        `${prefix}_OAUTH_CLIENT_ID`,
+        `${prefix}_CLIENT_ID`,
+        `${prefix}_APP_ID`,
+        `NEXT_PUBLIC_${prefix}_OAUTH_CLIENT_ID`,
+        `NEXT_PUBLIC_${prefix}_CLIENT_ID`,
+        `NEXT_PUBLIC_${prefix}_APP_ID`
+      );
       if (value) {
         return value;
       }
@@ -928,7 +935,14 @@
       return undefined;
     }
     for (const prefix of connectorEnvPrefixes(connector)) {
-      const value = firstEnv(`${prefix}_OAUTH_CLIENT_SECRET`, `${prefix}_CLIENT_SECRET`, `${prefix}_APP_SECRET`);
+      const value = firstEnv(
+        `${prefix}_OAUTH_CLIENT_SECRET`,
+        `${prefix}_CLIENT_SECRET`,
+        `${prefix}_APP_SECRET`,
+        `NEXT_PUBLIC_${prefix}_OAUTH_CLIENT_SECRET`,
+        `NEXT_PUBLIC_${prefix}_CLIENT_SECRET`,
+        `NEXT_PUBLIC_${prefix}_APP_SECRET`
+      );
       if (value) {
         return value;
       }
