@@ -1,9 +1,9 @@
-import { estimateTokens } from "@/lib/core/embedding";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { ChatModel } from "@/lib/core/cost";
+import { estimateTokens } from "@/lib/core/embedding";
 import type { SkillDefinition, StyleProfile } from "@/lib/core/types";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
-import { getAssistantFallbackName, getClientName } from "@/lib/server/client-os";
+import { getAssistantFallbackName, getClientName, getOpenAIApiKey, getSourceConnectors } from "@/lib/server/client-os";
 
 export interface GroundedAnswerRequest {
   question: string;
@@ -42,6 +42,17 @@ type OpenAIResponse = {
   error?: unknown;
 };
 
+
+async function resolveOpenAIApiKey(): Promise<string | null> {
+  const configuredKey = await getOpenAIApiKey();
+  if (configuredKey?.trim()) {
+    return configuredKey.trim();
+  }
+
+  const envKey = process.env.OPENAI_API_KEY?.trim();
+  return envKey || null;
+}
+
 export async function generateGroundedAnswer({
   question,
   citations,
@@ -50,7 +61,7 @@ export async function generateGroundedAnswer({
   model,
   chatMemory
 }: GroundedAnswerRequest): Promise<GroundedAnswer | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await resolveOpenAIApiKey();
   if (!apiKey || citations.length === 0) {
     return null;
   }
@@ -58,6 +69,7 @@ export async function generateGroundedAnswer({
   const modelName = process.env.OPENAI_CHAT_MODEL ?? model;
   const assistantName = getAssistantFallbackName();
   const clientName = getClientName();
+  const liveSources = getSourceConnectors();
   const system = [
     `You are ${assistantName}, ${clientName}'s private second brain for their team.`,
     `You should naturally remember that you are ${clientName}'s second brain, and your assistant name is ${assistantName}.`,
@@ -67,7 +79,8 @@ export async function generateGroundedAnswer({
     "If the sources do not contain the answer, say that directly.",
     "Use conversation memory only to understand the user's current thread, preferences, and pronouns. Do not treat chat memory as source evidence.",
     `When style profile data exists, write in ${clientName}'s observed concise style, but do not invent facts.`,
-    "Include practical next actions when the sources support them."
+    "Include practical next actions when the sources support them.",
+    `You have access to all the linked live sources that you can view from ${liveSources} from the settings section, you should be able to query these sources according to ${clientName} questions and answer them properly`,
   ].join(" ");
   const memoryText = citations
     .map(
@@ -122,7 +135,7 @@ export async function generateVectorStoreAnswer({
   model,
   chatMemory
 }: Omit<GroundedAnswerRequest, "citations"> & { vectorStoreId: string }): Promise<GroundedAnswer | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await resolveOpenAIApiKey();
   if (!apiKey || !vectorStoreId) {
     return null;
   }

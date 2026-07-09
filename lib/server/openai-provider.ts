@@ -1,7 +1,9 @@
 import { createChatResponse, type ChatRequest, type ChatResponse } from "@/lib/core/chat";
+import { getOpenAIApiKey } from "@/lib/server/client-os";
 
 export async function answerWithBestAvailableModel(request: ChatRequest): Promise<ChatResponse> {
-  if (!process.env.OPENAI_API_KEY) {
+  const configuredKey = await getOpenAIApiKey();
+  if (!configuredKey && !process.env.OPENAI_API_KEY) {
     return createChatResponse(request);
   }
 

@@ -1,19 +1,60 @@
 "use client";
 
 import { ChangeEvent, useMemo, useRef, useState } from "react";
-import { FileArchive, FileText, Inbox, Plus, Search, Tags, Upload } from "lucide-react";
+import { FileArchive, FileText, Inbox, Network, Plus, Search, Tags, Upload } from "lucide-react";
+import dynamic from "next/dynamic";
+import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState } from "./types";
+
+const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
+  ssr: false,
+  loading: () => <div className="flex h-full items-center justify-center text-xs text-muted">Initializing mini graph...</div>
+});
+
+type SimulationThemeId =
+  | "fluid-light"
+  | "crimson-synapse"
+  | "white-orbit"
+  | "bioelectric-reef"
+  | "circular-chord"
+  | "retro-orbital"
+  | "nostromo-terminal"
+  | "vector-iris"
+  | "cinema-chord"
+  | "london-bloom"
+  | "data-cathedral"
+  | "soft-boundary"
+  | "knowledge-weave";
+
 
 export function SourceRail({
   state,
   onImport,
   pending,
-  readOnly = false
+  readOnly = false,
+  graph,
+  activeNodeIds,
+  selectedNodeId,
+  queryPending,
+  themeMode,
+  simulationTheme,
+  clusterColors,
+  onSelectNode,
+  onOpenNeuralGraph
 }: {
   state: BrainState | null;
   onImport: (file: File) => void;
   pending: boolean;
   readOnly?: boolean;
+  graph?: SemanticGraph | ActivatedGraph | null;
+  activeNodeIds?: string[];
+  selectedNodeId?: string | null;
+  queryPending?: boolean;
+  themeMode?: "dark" | "light";
+  simulationTheme?: SimulationThemeId | undefined ;
+  clusterColors?: Record<string, string>;
+  onSelectNode?: (nodeId: string) => void;
+  onOpenNeuralGraph?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -92,9 +133,20 @@ export function SourceRail({
           </SourceGroup>
 
           <div className="mt-5 border-t border-line pt-4">
-            <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
-              <Tags className="h-3.5 w-3.5" />
-              Collections
+            <div className="mb-2 mt-4 flex items-center justify-between text-[11px] font-medium uppercase text-muted">
+              <div className="flex items-center gap-2">
+                <Tags className="h-3.5 w-3.5" />
+                Collections
+              </div>
+              {onOpenNeuralGraph && (
+                <button
+                  onClick={onOpenNeuralGraph}
+                  className="rounded-md p-1 hover:bg-white/5 hover:text-mist"
+                  title="Visualize Neural Graph"
+                >
+                  <Network className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             {tagCounts.length > 0 ? (
               tagCounts.map(([label, count]) => (

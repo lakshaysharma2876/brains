@@ -25,6 +25,7 @@ import {
 
 const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
 const DEFAULT_ASSISTANT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME || "BrainHQ";
+const DIRECT_UPLOAD_THRESHOLD_BYTES = 3.5 * 1024 * 1024;
 
 type ConnectorStatus = {
   id: string;
@@ -252,7 +253,7 @@ export function ClientSettingsPanel({
     try {
       const [billingResponse, uploadsResponse] = await Promise.all([
         fetch("/api/client/billing", { cache: "no-store" }),
-        fetch("/api/client/uploads", { cache: "no-store" })
+        fetch("/api/client/uploads?process=1", { cache: "no-store" })
       ]);
       if (billingResponse.ok) {
         const json = (await billingResponse.json()) as BillingResponse;
@@ -1250,4 +1251,21 @@ function formatDuration(seconds: number) {
     return `${hours}h ${minutes}m`;
   }
   return `${Math.ceil(seconds / 60)}m`;
+}
+
+async function uploadToSignedSupabaseUrl(signed: SignedUploadFile, file: File): Promise<void> {
+  const formData = new FormData();
+  formData.append("cacheControl", "3600");
+  formData.append("", file);
+  const response = await fetch(signed.signedUrl, {
+    method: "PUT",
+    headers: {
+      "x-upsert": "false"
+    },
+    body: formData
+  });
+  if (!response.ok) {
+    const message = await response.text().catch(() => "");
+    throw new Error(`Direct upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
+  }
 }
