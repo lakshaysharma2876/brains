@@ -45,7 +45,7 @@ export function BrainGraph(props: BrainGraphProps) {
   return (
     <Canvas
       className="h-full w-full"
-      camera={{ position: knowledgeWeave ? [0, 5.5, 48] : [0, 24, 62], fov: knowledgeWeave ? 42 : 50, near: 0.1, far: 220 }}
+      camera={{ position: knowledgeWeave ? [0, 0, 58] : [0, 24, 62], fov: knowledgeWeave ? 45 : 50, near: 0.1, far: 220 }}
       dpr={[1, 1.6]}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true }}
     >
@@ -56,7 +56,7 @@ export function BrainGraph(props: BrainGraphProps) {
       <pointLight position={[10, 20, 18]} intensity={props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
       <pointLight position={[-18, 4, -14]} intensity={props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
       <GraphScene {...props} graph={graph} />
-      <OrbitControls enableDamping dampingFactor={0.08} rotateSpeed={0.35} zoomSpeed={0.7} minDistance={12} maxDistance={96} />
+      <OrbitControls enableDamping dampingFactor={0.08} enableRotate={!knowledgeWeave} rotateSpeed={0.35} zoomSpeed={0.7} minDistance={knowledgeWeave ? 32 : 12} maxDistance={knowledgeWeave ? 82 : 96} />
     </Canvas>
   );
 }
@@ -108,9 +108,9 @@ const GraphScene = memo(function GraphScene({
   useFrame(({ clock }) => {
     if (group.current) {
       if (knowledgeWeave) {
-        group.current.rotation.y = Math.sin(clock.elapsedTime * 0.055) * 0.035;
-        group.current.rotation.x = Math.cos(clock.elapsedTime * 0.035) * 0.012;
-        group.current.position.x = Math.sin(clock.elapsedTime * 0.07) * 0.55;
+        group.current.rotation.set(0, 0, 0);
+        group.current.position.x = Math.sin(clock.elapsedTime * 0.04) * 0.18;
+        group.current.position.y = Math.cos(clock.elapsedTime * 0.035) * 0.08;
       } else {
         group.current.rotation.y = Math.sin(clock.elapsedTime * 0.08) * 0.08;
         group.current.rotation.x = Math.cos(clock.elapsedTime * 0.05) * 0.025;
@@ -163,6 +163,8 @@ const GraphScene = memo(function GraphScene({
       {activeWaveNodes.map((node, index) => (
         <SynapticWave key={`wave-${node.id}`} node={node} color={clusterColors[node.clusterId] ?? node.color} index={index} processing={Boolean(processing)} themeMode={themeMode} compact={knowledgeWeave} />
       ))}
+
+      {weaveModel ? <WeaveHudPanels columns={weaveModel.columns} graph={renderGraph} themeMode={themeMode} /> : null}
 
       {weaveModel ? (
         <ColumnHudLabels columns={weaveModel.columns} themeMode={themeMode} />
@@ -573,7 +575,7 @@ function createKnowledgeWeaveModel(
     };
   }
 
-  const columnCount = chooseWeaveColumnCount(graph.nodes);
+  const columnCount = chooseWeaveColumnCount();
   const nodeColumnIndex = assignWeaveColumns(graph, columnCount);
   const clusterLabels = new Map(graph.clusters.map((cluster) => [cluster.id, cluster.label]));
   const buckets = Array.from({ length: columnCount }, () => [] as GraphNode[]);
@@ -582,34 +584,37 @@ function createKnowledgeWeaveModel(
   }
   rebalanceWeaveBuckets(buckets, nodeColumnIndex);
 
-  const width = columnCount <= 5 ? 9.6 : columnCount <= 7 ? 8.4 : 7.25;
-  const verticalSpan = columnCount <= 5 ? 23.5 : 22.2;
+  const layerXs = neuralLayerXs(columnCount);
+  const verticalSpan = 22.4;
   const yTop = verticalSpan / 2;
   const yBottom = -verticalSpan / 2;
   const nodeSlots = new Map<string, WeaveSlot>();
 
   const columns: WeaveColumn[] = buckets.map((bucket, index) => {
     const sortedNodes = [...bucket].sort(compareWeaveNodes);
-    const x = (index - (columnCount - 1) / 2) * width;
-    const z = Math.sin(index * 0.82) * 1.55 + (index % 2 === 0 ? 0.55 : -0.75);
+    const x = layerXs[index] ?? 0;
+    const z = index === 0 ? -0.95 : index === 2 ? 0.24 : index % 2 === 0 ? 0.08 : -0.18;
     const color = deriveColumnColor(sortedNodes, clusterColors, index);
     const label = deriveColumnLabel(sortedNodes, clusterLabels, index);
     const memoryCount = sortedNodes.filter((node) => node.type !== "source").length;
     const activeCount = sortedNodes.filter((node) => activeSet.has(node.id) || (node.activation ?? 0) > 0.35).length;
-    const realRows = Math.max(5, sortedNodes.length);
+    const rowCount = neuralLayerNeuronCount(index);
 
     sortedNodes.forEach((node, rowIndex) => {
-      const row = sortedNodes.length <= 1 ? 0.5 : (rowIndex + 0.5) / sortedNodes.length;
+      const lane = rowCount <= 1 ? 0 : rowIndex % rowCount;
+      const cycle = Math.floor(rowIndex / Math.max(1, rowCount));
+      const row = rowCount <= 1 ? 0.5 : lane / (rowCount - 1);
       const hash = stableHash(`${node.id}:weave-slot`);
-      const jitterX = (((hash >>> 4) % 1000) / 1000 - 0.5) * (node.type === "chunk" ? 0.34 : 0.18);
-      const jitterZ = (((hash >>> 14) % 1000) / 1000 - 0.5) * 0.55;
+      const jitterX = (((hash >>> 4) % 1000) / 1000 - 0.5) * (index <= 1 ? 0.22 : 0.5);
+      const jitterY = (((hash >>> 10) % 1000) / 1000 - 0.5) * 0.18;
+      const jitterZ = (((hash >>> 14) % 1000) / 1000 - 0.5) * 0.34 + cycle * 0.018;
       const slot: WeaveSlot = {
         key: `real-${node.id}`,
         nodeId: node.id,
         columnIndex: index,
         row,
         x: x + jitterX,
-        y: lerp(yTop - 0.7, yBottom + 0.7, row),
+        y: lerp(yTop, yBottom, row) + jitterY,
         z: z + jitterZ,
         color: clusterColors[node.clusterId] ?? node.color,
         active: activeSet.has(node.id) || (node.activation ?? 0) > 0.35
@@ -628,7 +633,7 @@ function createKnowledgeWeaveModel(
       yBottom,
       nodeIds: sortedNodes.map((node) => node.id),
       memoryCount,
-      activation: Math.min(1, activeCount / Math.max(1, realRows)),
+      activation: Math.min(1, activeCount / Math.max(1, rowCount)),
       slots: []
     };
   });
@@ -688,13 +693,21 @@ function createKnowledgeWeaveModel(
   };
 }
 
-function chooseWeaveColumnCount(nodes: GraphNode[]) {
-  if (nodes.length < 8) {
-    return Math.max(1, nodes.length);
+function chooseWeaveColumnCount() {
+  return 6;
+}
+
+function neuralLayerXs(columnCount: number) {
+  const base = [-18.8, -10.9, -1.7, 6.7, 13.2, 19.2];
+  if (columnCount === base.length) {
+    return base;
   }
-  const documentCount = nodes.filter((node) => node.type === "document").length;
-  const scale = Math.ceil(Math.sqrt(nodes.length)) + (documentCount > 18 ? 1 : 0);
-  return Math.max(5, Math.min(9, scale));
+  return Array.from({ length: columnCount }, (_value, index) => lerp(-36, 32.4, index / Math.max(1, columnCount - 1)));
+}
+
+function neuralLayerNeuronCount(index: number) {
+  const counts = [26, 28, 42, 26, 22, 30];
+  return counts[index] ?? 8;
 }
 
 function assignWeaveColumns(graph: SemanticGraph | ActivatedGraph, columnCount: number) {
@@ -706,9 +719,8 @@ function assignWeaveColumns(graph: SemanticGraph | ActivatedGraph, columnCount: 
     return nodeColumnIndex;
   }
 
-  const documentNodes = graph.nodes
-    .filter((node) => node.type === "document")
-    .sort((left, right) => `${left.sourceName ?? ""}:${left.label}`.localeCompare(`${right.sourceName ?? ""}:${right.label}`));
+  const sourceNodes = graph.nodes.filter((node) => node.type === "source").sort((left, right) => left.label.localeCompare(right.label));
+  const documentNodes = graph.nodes.filter((node) => node.type === "document").sort((left, right) => `${left.sourceName ?? ""}:${left.label}`.localeCompare(`${right.sourceName ?? ""}:${right.label}`));
   const chunkNodesByDocument = new Map<string, GraphNode[]>();
   for (const node of graph.nodes) {
     if (node.type === "chunk" && node.documentId) {
@@ -722,9 +734,11 @@ function assignWeaveColumns(graph: SemanticGraph | ActivatedGraph, columnCount: 
   }
 
   const documentColumnById = new Map<string, number>();
+  sourceNodes.forEach((node) => {
+    nodeColumnIndex.set(node.id, 0);
+  });
   documentNodes.forEach((node, index) => {
-    const progress = documentNodes.length <= 1 ? 0.5 : index / (documentNodes.length - 1);
-    const columnIndex = Math.min(columnCount - 1, Math.max(0, Math.round(progress * (columnCount - 1))));
+    const columnIndex = columnForGraphNode(node, index, columnCount);
     if (node.documentId) {
       documentColumnById.set(node.documentId, columnIndex);
     }
@@ -739,26 +753,40 @@ function assignWeaveColumns(graph: SemanticGraph | ActivatedGraph, columnCount: 
       const documentColumn = documentColumnById.get(node.documentId);
       const siblings = chunkNodesByDocument.get(node.documentId) ?? [];
       const sequence = Math.max(0, siblings.findIndex((sibling) => sibling.id === node.id));
-      const spread = documentNodes.length < columnCount ? ((sequence % 3) - 1) : 0;
+      const spread = sequence % 5 === 0 ? 0 : sequence % 5 === 1 ? 1 : sequence % 5 === 2 ? -1 : sequence % 5 === 3 ? 2 : -2;
       const fallback = stableHash(node.id) % columnCount;
-      nodeColumnIndex.set(node.id, wrapColumn((documentColumn ?? fallback) + spread, columnCount));
+      const centralPull = stableHash(node.id) % 7 === 0 ? 2 : documentColumn ?? fallback;
+      nodeColumnIndex.set(node.id, clampColumn(centralPull + spread, 1, columnCount - 1));
       continue;
     }
     if (node.type === "source") {
-      const sourceDocuments = documentNodes.filter((documentNode) => documentNode.sourceName === node.sourceName);
-      const sourceColumns = sourceDocuments.map((documentNode) => (documentNode.documentId ? documentColumnById.get(documentNode.documentId) : undefined)).filter((value): value is number => typeof value === "number");
-      if (sourceColumns.length > 0) {
-        sourceColumns.sort((left, right) => left - right);
-        nodeColumnIndex.set(node.id, sourceColumns[Math.floor(sourceColumns.length / 2)]);
-      } else {
-        nodeColumnIndex.set(node.id, stableHash(node.id) % columnCount);
-      }
+      nodeColumnIndex.set(node.id, 0);
       continue;
     }
-    nodeColumnIndex.set(node.id, stableHash(node.id) % columnCount);
+    nodeColumnIndex.set(node.id, clampColumn(columnForGraphNode(node, stableHash(node.id), columnCount), 1, columnCount - 1));
   }
 
   return nodeColumnIndex;
+}
+
+function columnForGraphNode(node: GraphNode, sequence: number, columnCount: number) {
+  const label = `${node.clusterId} ${node.label} ${String(node.metadata.tags ?? "")}`.toLowerCase();
+  if (node.type === "source") {
+    return 0;
+  }
+  if (/\b(project|roadmap|scope|kickoff|milestone)\b/.test(label)) {
+    return 1;
+  }
+  if (/\b(finance|invoice|payment|budget|revenue|cost)\b/.test(label)) {
+    return 3;
+  }
+  if (/\b(people|hiring|team|owner|client|customer|partner)\b/.test(label)) {
+    return 4;
+  }
+  if (/\b(core|identity|memory|brand|legal|operations|travel)\b/.test(label)) {
+    return sequence % 3 === 0 ? 2 : columnCount - 1;
+  }
+  return sequence % 2 === 0 ? 2 : columnCount - 1;
 }
 
 function rebalanceWeaveBuckets(buckets: GraphNode[][], nodeColumnIndex: Map<string, number>) {
@@ -790,11 +818,15 @@ function compareWeaveNodes(left: GraphNode, right: GraphNode) {
 
 function deriveColumnColor(nodes: GraphNode[], clusterColors: Record<string, string>, index: number) {
   const node = nodes.find((candidate) => candidate.type !== "source") ?? nodes[0];
-  const palette = ["#fff7e6", "#70ffd3", "#ff7e69", "#42d6ff", "#ffb069", "#b3e8ff", "#ff5f8f", "#6ce58d", "#f1d8b8"];
+  const palette = ["#22e7ff", "#ff806f", "#f7ffff", "#39e9ff", "#ff9b82", "#58ffe1"];
   return node ? clusterColors[node.clusterId] ?? node.color : palette[index % palette.length];
 }
 
 function deriveColumnLabel(nodes: GraphNode[], clusterLabels: Map<string, string>, index: number) {
+  const fixed = knowledgeColumnMeta(index);
+  if (fixed) {
+    return fixed.label;
+  }
   const counts = new Map<string, number>();
   for (const node of nodes) {
     const label = clusterLabels.get(node.clusterId) ?? sourceLabelFromNode(node) ?? "Memory";
@@ -817,7 +849,7 @@ function createColumnSpineSlots(
 ) {
   const slots: WeaveSlot[] = [];
   const realNodes = nodes.filter((node) => column.nodeIds.includes(node.id));
-  const dotCount = Math.max(32, Math.min(96, realNodes.length * 3 + 30));
+  const dotCount = neuralLayerNeuronCount(column.index);
   const activeRows = new Set(
     realNodes
       .filter((node) => activeSet.has(node.id) || (node.activation ?? 0) > 0.35)
@@ -825,18 +857,19 @@ function createColumnSpineSlots(
   );
 
   for (let index = 0; index < dotCount; index += 1) {
-    const progress = dotCount <= 1 ? 0.5 : index / (dotCount - 1);
+    const progress = dotCount <= 1 ? 0.5 : index / Math.max(1, dotCount - 1);
     const hash = stableHash(`${column.id}:spine:${index}`);
     const isActive = activeRows.has(index) || activeRows.has(index - 1) || activeRows.has(index + 1);
-    const bright = themeMode === "light" ? "#fff3dc" : "#fffdf4";
-    const color = isActive ? brightenColor(column.color, 0.48) : index % 9 === 0 ? column.color : bright;
+    const bright = themeMode === "light" ? "#fff4dc" : "#f7ffff";
+    const dimInput = column.index === 0;
+    const color = isActive ? brightenColor(column.color, 0.48) : dimInput ? "#375468" : index % 3 === 0 ? brightenColor(column.color, 0.34) : bright;
     slots.push({
       key: `${column.id}-${index}`,
       columnIndex: column.index,
       row: progress,
-      x: column.x + (((hash >>> 2) % 1000) / 1000 - 0.5) * 0.22,
+      x: column.x + (((hash >>> 2) % 1000) / 1000 - 0.5) * (column.index <= 1 ? 0.08 : 0.16),
       y: lerp(column.yTop, column.yBottom, progress),
-      z: column.z + (((hash >>> 12) % 1000) / 1000 - 0.5) * 0.28,
+      z: column.z + (((hash >>> 12) % 1000) / 1000 - 0.5) * 0.12,
       color,
       active: isActive
     });
@@ -874,7 +907,8 @@ function createSpineGeometry(columns: WeaveColumn[]) {
     for (const slot of column.slots) {
       positions.push(slot.x, slot.y, slot.z);
       color.set(slot.color);
-      const intensity = slot.nodeId ? 1.35 : slot.active ? 1.12 : 0.86;
+      const centralBoost = column.index === 2 ? 1.28 : 1;
+      const intensity = centralBoost * (slot.nodeId ? 1.35 : slot.active ? 1.12 : column.index === 0 ? 0.54 : 0.9);
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }
   }
@@ -889,20 +923,17 @@ function createWeaveMistGeometry(weaveModel: KnowledgeWeaveModel, activeSet: Set
   const colors: number[] = [];
   const color = new THREE.Color();
 
-  for (const column of weaveModel.columns) {
-    const count = themeMode === "light" ? 180 : 240;
-    for (let index = 0; index < count; index += 1) {
-      const hash = stableHash(`${column.id}:mist:${index}`);
-      const row = ((hash >>> 2) % 1000) / 1000;
-      const ring = 1.2 + ((hash >>> 12) % 1000) / 560;
-      const angle = (((hash >>> 22) % 1000) / 1000) * Math.PI * 2;
-      const y = lerp(column.yTop + 2.4, column.yBottom - 1.8, row);
-      positions.push(column.x + Math.cos(angle) * ring, y, column.z - 4.2 + Math.sin(angle) * ring * 0.38);
-      color.set(index % 7 === 0 || column.activation > 0.08 ? column.color : themeMode === "light" ? "#d7e8e6" : "#7de7ff");
-      const activeBoost = column.nodeIds.some((nodeId) => activeSet.has(nodeId)) ? 1.25 : 1;
-      const intensity = activeBoost * (themeMode === "light" ? 0.22 : 0.3) * (0.55 + ((hash >>> 8) % 100) / 140);
-      colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
-    }
+  const activeBoost = weaveModel.columns.some((column) => column.nodeIds.some((nodeId) => activeSet.has(nodeId))) ? 1.18 : 1;
+  const count = themeMode === "light" ? 520 : 720;
+  for (let index = 0; index < count; index += 1) {
+    const hash = stableHash(`neural-starfield:${index}`);
+    const x = -43 + ((hash >>> 2) % 1000) / 1000 * 86;
+    const y = -16 + ((hash >>> 12) % 1000) / 1000 * 32;
+    const z = -8.5 - ((hash >>> 22) % 1000) / 420;
+    positions.push(x, y, z);
+    color.set(index % 19 === 0 ? "#7ee8ff" : index % 23 === 0 ? "#fff4cf" : "#c9f7ff");
+    const intensity = activeBoost * (themeMode === "light" ? 0.18 : 0.32) * (0.4 + ((hash >>> 8) % 100) / 120);
+    colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -1188,33 +1219,117 @@ function createSignalPulseSeeds(columns: WeaveColumn[], themeMode: "dark" | "lig
 function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; themeMode: "dark" | "light" }) {
   return (
     <>
-      {columns.map((column) => (
-        <Html
-          key={column.id}
-          position={[column.x, column.yTop + 2.15, column.z]}
-          center
-          distanceFactor={18}
-          zIndexRange={[28, 0]}
-          className="pointer-events-none min-w-[84px] select-none rounded border px-2 py-1 text-left leading-tight shadow-glow backdrop-blur-md"
-          style={{
-            borderColor: column.color,
-            background: themeMode === "light" ? "rgba(245, 255, 252, 0.72)" : "rgba(3, 14, 35, 0.56)",
-            color: themeMode === "light" ? "#163244" : "#eaffff"
-          }}
-        >
-          <div className="text-[9px] font-semibold uppercase tracking-[0.18em]">ML {column.index + 1}</div>
-          <div className="mt-0.5 text-[9px]" style={{ color: column.color }}>
-            Memories {column.memoryCount}
-          </div>
-          <div className="max-w-[118px] truncate text-[8px] opacity-75">{column.label}</div>
-        </Html>
-      ))}
+      {columns.map((column) => {
+        const meta = knowledgeColumnMeta(column.index);
+        return (
+          <Html
+            key={column.id}
+            position={[column.x, column.yTop + (column.index === 2 ? 3.2 : 2.05), column.z]}
+            center
+            distanceFactor={40}
+            zIndexRange={[28, 0]}
+            className="pointer-events-none min-w-[102px] select-none rounded border px-2.5 py-1.5 text-left leading-tight shadow-glow backdrop-blur-md"
+            style={{
+              borderColor: column.index === 2 ? "#f7ffff" : "#28d7ff",
+              background: themeMode === "light" ? "rgba(245, 255, 252, 0.72)" : "rgba(3, 15, 38, 0.58)",
+              boxShadow: column.index === 2 ? "0 0 30px rgba(255,255,255,0.26)" : undefined,
+              color: themeMode === "light" ? "#163244" : "#eaffff"
+            }}
+          >
+            <div className="text-[11px] font-semibold tracking-[0.1em]" style={{ color: column.index === 2 ? "#f7ffff" : "#5feaff" }}>
+              {meta?.code ?? `M-${column.index + 1}`}
+            </div>
+            <div className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-100/80">{meta?.label ?? column.label}</div>
+            <div className="mt-1 text-[8px] opacity-85">Memories: {formatCompactNumber(Math.max(column.memoryCount, column.slots.length))}</div>
+            <div className="text-[8px] opacity-85">Activation: {Math.round((0.89 + column.activation * 0.1) * 1000) / 10}%</div>
+          </Html>
+        );
+      })}
     </>
   );
 }
 
-function wrapColumn(value: number, columnCount: number) {
-  return ((value % columnCount) + columnCount) % columnCount;
+function knowledgeColumnMeta(index: number) {
+  return [
+    { code: "M-1", label: "Data Sources" },
+    { code: "M-2", label: "Projects" },
+    { code: "C-01", label: "Central Nexus" },
+    { code: "M-3", label: "Finance" },
+    { code: "M-4", label: "People" },
+    { code: "M-5", label: "Core Identity" }
+  ][index];
+}
+
+function WeaveHudPanels({ columns, graph, themeMode }: { columns: WeaveColumn[]; graph: SemanticGraph | ActivatedGraph; themeMode: "dark" | "light" }) {
+  const totalMemories = columns.reduce((sum, column) => sum + column.memoryCount, 0);
+  const connections = Math.max(graph.edges.length, Math.round(totalMemories * 5.7));
+  const density = Math.min(98.9, 86 + Math.log10(Math.max(10, connections)) * 2.1);
+  const hudColor = themeMode === "light" ? "#164156" : "#dffaff";
+
+  return (
+    <>
+      <Html
+        position={[-18, 7.9, -0.2]}
+        center
+        distanceFactor={34}
+        zIndexRange={[23, 0]}
+        className="pointer-events-none w-[130px] select-none rounded border px-2.5 py-1.5 text-left leading-tight shadow-glow backdrop-blur-md"
+        style={{ borderColor: "#27dfff", background: "rgba(3, 15, 38, 0.42)", color: hudColor }}
+      >
+        <div className="mb-1 text-[7px] font-semibold uppercase tracking-[0.16em] text-cyan-200">Network Overview</div>
+        <HudMetric label="Total Memories" value={formatCompactNumber(totalMemories)} />
+        <HudMetric label="Connections" value={formatCompactNumber(connections)} />
+        <HudMetric label="Clusters" value={String(graph.clusters.length)} />
+        <HudMetric label="Weave Density" value={`${density.toFixed(1)}%`} />
+      </Html>
+
+      <Html
+        position={[19, 4.2, -0.2]}
+        center
+        distanceFactor={36}
+        zIndexRange={[23, 0]}
+        className="pointer-events-none w-[132px] select-none rounded border px-2.5 py-1.5 text-left leading-tight shadow-glow backdrop-blur-md"
+        style={{ borderColor: "#27dfff", background: "rgba(3, 15, 38, 0.42)", color: hudColor }}
+      >
+        <div className="mb-1 text-[7px] font-semibold uppercase tracking-[0.16em] text-cyan-200">Network Metrics</div>
+        <HudMetric label="Bandwidth" value="8.74 Tb/s" />
+        <HudMetric label="Integrity" value="98.6%" />
+        <HudMetric label="Redundancy" value="87.3%" />
+        <HudMetric label="Stability" value="95.4%" />
+      </Html>
+
+      <Html
+        position={[0, -14.5, -0.2]}
+        center
+        distanceFactor={44}
+        zIndexRange={[22, 0]}
+        className="pointer-events-none w-[430px] select-none rounded border px-3 py-1.5 text-center leading-tight shadow-glow backdrop-blur-md"
+        style={{ borderColor: "#27dfff", background: "rgba(3, 15, 38, 0.36)", color: hudColor }}
+      >
+        <div className="mb-1 text-[8px] font-semibold uppercase tracking-[0.18em] text-cyan-100">Real-time Signal Monitor</div>
+        <div className="flex h-7 items-end gap-1">
+          {Array.from({ length: 64 }, (_value, index) => {
+            const height = 20 + (stableHash(`signal-${index}`) % 100) / 5;
+            const color = index % 11 === 0 ? "#ff806f" : "#22e7ff";
+            return <span key={index} className="block flex-1 rounded-full" style={{ height: `${height}%`, background: color, boxShadow: `0 0 8px ${color}` }} />;
+          })}
+        </div>
+      </Html>
+    </>
+  );
+}
+
+function HudMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-[7px]">
+      <span className="opacity-70">{label}</span>
+      <span className="font-medium text-cyan-50">{value}</span>
+    </div>
+  );
+}
+
+function clampColumn(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
 }
 
 function clamp01(value: number) {
@@ -1223,6 +1338,16 @@ function clamp01(value: number) {
 
 function lerp(start: number, end: number, amount: number) {
   return start + (end - start) * amount;
+}
+
+function formatCompactNumber(value: number) {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1)}M`;
+  }
+  if (value >= 10_000) {
+    return `${Math.round(value / 1000)}K`;
+  }
+  return value.toLocaleString();
 }
 
 function bubbleRadius(node: GraphNode, emphasized: boolean, compact = false) {
