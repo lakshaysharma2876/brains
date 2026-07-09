@@ -5,7 +5,7 @@
   "description": "Open-source vector database and 3D visual knowledge-base platform by Misty Interactive Studios Inc.",
   "scripts": {
     "dev": "next dev",
-    "build": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH next build",
+    "build": "next build",
     "start": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH next start",
     "lint": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH eslint .",
     "typecheck": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH tsc --noEmit",
