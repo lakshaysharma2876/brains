@@ -245,25 +245,13 @@
     return safeSegment(process.env.BRAINHQ_CLIENT_ID ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_ID ?? inferClientIdFromVercelHost() ?? DEFAULT_CLIENT_ID);
   }
 
-const GOOGLE_DRIVE_RESOURCE_PAGE_SIZE = 1000;
-const GOOGLE_DRIVE_SYNC_PAGE_SIZE = 100;
-const GOOGLE_DRIVE_SYNC_MEMORY_LIMIT = 250;
-
-interface TokenResponse {
-  access_token?: string;
-  refresh_token?: string;
-  expires_in?: number;
-  scope?: string;
-  id_token?: string;
-  token_type?: string;
-  ok?: boolean;
-  error?: string;
-  authed_user?: { id?: string; access_token?: string };
-  team?: { id?: string; name?: string };
-  account_id?: string | number;
-  user_id?: string | number;
-  [key: string]: unknown;
-}
+  export function getClientName(): string {
+    return (
+      process.env.BRAINHQ_CLIENT_NAME ??
+      process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ??
+      (getClientId() === TONG_CLIENT_ID ? "Tong Guan" : titleFromSegment(getClientId()))
+    );
+  }
 
   export function getAssistantFallbackName(): string {
     if (process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? process.env.TONG_ASSISTANT_NAME) {
@@ -1720,28 +1708,17 @@ interface TokenResponse {
     ].join("\n");
   }
 
-export async function saveConnectorSelection(
-  provider: ClientConnectorId,
-  input: { connectionId?: string; mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[] }
-): Promise<ClientSourceConnection> {
-  const connection = selectConnections(await listClientConnections(), provider, input.connectionId)[0];
-  if (!connection) {
-    throw new Error("Connect this source before choosing data.");
-  }
-  const mode = input.mode === "selected" ? "selected" : "all";
-  const resourceIds = mode === "selected" ? Array.from(new Set((input.resourceIds ?? []).filter((id) => id && id !== "all"))) : [];
-  const snapshot = (input.resourceSnapshot ?? []).filter((resource) => resourceIds.includes(resource.id));
-  return upsertClientConnection({
-    ...connection,
-    resourceSelectionMode: mode,
-    selectedResourceIds: resourceIds,
-    resourceSnapshot: snapshot,
-    rawMetadata: {
-      ...(connection.rawMetadata ?? {}),
-      latestResourceSelectionAt: new Date().toISOString()
+  async function providerJson<T>(url: string, accessToken: string): Promise<T> {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      cache: "no-store"
+    });
+    const json = (await response.json()) as T & { error?: unknown; ok?: boolean };
+    if (!response.ok || json.ok === false) {
+      throw new Error(`Provider request failed: ${response.status} ${JSON.stringify(json.error ?? json).slice(0, 300)}`);
     }
-  });
-}
+    return json;
+  }
 
   async function listRecentDriveFiles(accessToken: string): Promise<GoogleDriveFile[]> {
     const json = await providerJson<{ files?: GoogleDriveFile[] }>(
@@ -1880,125 +1857,6 @@ export async function saveConnectorSelection(
     const timestamp = value ? Date.parse(value) : NaN;
     return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : new Date().toISOString();
   }
-  const [ivValue, tagValue, encryptedValue] = value.split(".");
-  if (!ivValue || !tagValue || !encryptedValue) {
-    return null;
-  }
-  const key = createHash("sha256").update(process.env.CLIENT_SOURCE_SECRET ?? process.env.TONG_AUTH_SECRET ?? "local-client-source-secret").digest();
-  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivValue, "base64url"));
-  decipher.setAuthTag(Buffer.from(tagValue, "base64url"));
-  return Buffer.concat([decipher.update(Buffer.from(encryptedValue, "base64url")), decipher.final()]).toString("utf8");
-}
-
-function allResource(label: string, description: string): ConnectorResource {
-  return { id: "all", label, type: "all", description };
-}
-
-async function listGmailResources(accessToken: string): Promise<ConnectorResource[]> {
-  const json = await providerJson<{
-    labels?: Array<{ id: string; name?: string; type?: string; messagesTotal?: number }>;
-  }>("https://gmail.googleapis.com/gmail/v1/users/me/labels", accessToken);
-  const labels = (json.labels ?? [])
-    .filter((label) => label.id && label.id !== "CHAT")
-    .map((label) => ({
-      id: label.id,
-      label: label.name ?? label.id,
-      type: "label" as const,
-      description: label.type === "system" ? "Gmail system label" : "Custom Gmail label",
-      count: label.messagesTotal
-    }));
-  return [allResource("All Gmail", "All readable Gmail messages and labels."), ...labels];
-}
-
-async function listGoogleDriveResources(accessToken: string): Promise<ConnectorResource[]> {
-  const [folderFiles, recentFiles] = await Promise.all([
-    listGoogleDriveFiles(accessToken, {
-      query: "mimeType='application/vnd.google-apps.folder' and trashed=false",
-      orderBy: "folder,name"
-    }),
-    listGoogleDriveFiles(accessToken, {
-      query: "mimeType!='application/vnd.google-apps.folder' and trashed=false",
-      orderBy: "modifiedTime desc",
-      maxFiles: 1000
-    })
-  ]);
-  const folders = folderFiles.map((folder) => ({
-    id: folder.id,
-    label: folder.name,
-    type: "folder" as const,
-    description: "Google Drive folder"
-  }));
-  const files = recentFiles.map((file) => ({
-    id: file.id,
-    label: file.name,
-    type: "file" as const,
-    description: file.modifiedTime ? `Recent Drive file · ${new Date(file.modifiedTime).toLocaleDateString("en-US")}` : "Recent Drive file"
-  }));
-  return [allResource("All Google Drive", "All recent readable Drive files."), ...folders, ...files];
-}
-
-async function listGoogleDriveFiles(
-  accessToken: string,
-  options: { query: string; orderBy?: string; maxFiles?: number }
-): Promise<GoogleDriveFile[]> {
-  const files: GoogleDriveFile[] = [];
-  let pageToken: string | undefined;
-  do {
-    const params = new URLSearchParams({
-      pageSize: String(Math.min(GOOGLE_DRIVE_RESOURCE_PAGE_SIZE, options.maxFiles ?? GOOGLE_DRIVE_RESOURCE_PAGE_SIZE)),
-      q: options.query,
-      fields: "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,size,parents)"
-    });
-    if (options.orderBy) {
-      params.set("orderBy", options.orderBy);
-    }
-    if (pageToken) {
-      params.set("pageToken", pageToken);
-    }
-    const json = await providerJson<{ files?: GoogleDriveFile[]; nextPageToken?: string }>(
-      `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-      accessToken
-    );
-    files.push(...(json.files ?? []));
-    pageToken = json.nextPageToken;
-  } while (pageToken && (!options.maxFiles || files.length < options.maxFiles));
-  return options.maxFiles ? files.slice(0, options.maxFiles) : files;
-}
-
-async function listOutlookResources(accessToken: string): Promise<ConnectorResource[]> {
-  const json = await providerJson<{
-    value?: Array<{ id: string; displayName?: string; totalItemCount?: number; parentFolderId?: string }>;
-  }>(
-    "https://graph.microsoft.com/v1.0/me/mailFolders?$top=100&$select=id,displayName,totalItemCount,parentFolderId",
-    accessToken
-  );
-  const folders = (json.value ?? []).map((folder) => ({
-    id: folder.id,
-    label: folder.displayName ?? folder.id,
-    type: "folder" as const,
-    description: "Outlook mail folder",
-    parentId: folder.parentFolderId,
-    count: folder.totalItemCount
-  }));
-  return [allResource("All Outlook", "All recent readable Outlook mail."), ...folders];
-}
-
-async function listOneDriveResources(accessToken: string): Promise<ConnectorResource[]> {
-  const json = await providerJson<{ value?: OneDriveItem[] }>(
-    "https://graph.microsoft.com/v1.0/me/drive/root/children?$top=100&$select=id,name,lastModifiedDateTime,webUrl,size,file,folder",
-    accessToken
-  );
-  const folders = (json.value ?? [])
-    .filter((item) => item.folder)
-    .map((folder) => ({
-      id: folder.id,
-      label: folder.name,
-      type: "folder" as const,
-      description: "OneDrive folder",
-      count: folder.folder?.childCount
-    }));
-  return [allResource("All OneDrive", "All recent readable OneDrive files."), ...folders];
-}
 
   function publicRefreshMetadata(metadata: Record<string, unknown> | null | undefined) {
     const latestIngestedMemories = Number(metadata?.latestIngestedMemories);
@@ -2025,35 +1883,14 @@ async function listOneDriveResources(accessToken: string): Promise<ConnectorReso
     parts?: GmailPart[];
   }
 
-async function fetchConnectionMemories(connection: ClientSourceConnection): Promise<SourceMemory[]> {
-  if (connection.provider === "files") {
-    return [];
-  }
-  const accessToken = decryptSecret(connection.accessTokenEncrypted);
-  if (!accessToken) {
-    throw new Error(`${connection.provider} does not have a usable access token.`);
-  }
-  const resourceIds = selectedResourceIds(connection);
-  if (resourceIds && resourceIds.length === 0) {
-    return [];
-  }
-  switch (connection.provider) {
-    case "gmail":
-      return fetchGmailMemories(accessToken, resourceIds);
-    case "google-drive":
-      return fetchGoogleDriveMemories(accessToken, resourceIds, connection.resourceSnapshot ?? []);
-    case "outlook":
-      return fetchOutlookMemories(accessToken, resourceIds);
-    case "onedrive":
-      return fetchOneDriveMemories(accessToken, resourceIds);
-    case "teams":
-      return fetchTeamsMemories(accessToken, resourceIds);
-    case "slack":
-      return fetchSlackMemories(accessToken, resourceIds);
-    case "monday":
-      return fetchMondayMemories(accessToken, resourceIds);
-    default:
-      return [];
+  interface GoogleDriveFile {
+    id: string;
+    name: string;
+    mimeType?: string;
+    modifiedTime?: string;
+    webViewLink?: string;
+    size?: string;
+    parents?: string[];
   }
 
   interface MicrosoftEmailAddress {
@@ -2071,53 +1908,14 @@ async function fetchConnectionMemories(connection: ClientSourceConnection): Prom
     webLink?: string;
   }
 
-async function fetchGoogleDriveMemories(accessToken: string, resourceIds: string[] | null, resourceSnapshot: ConnectorResource[]): Promise<SourceMemory[]> {
-  const modifiedAfter = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const snapshotById = new Map(resourceSnapshot.map((resource) => [resource.id, resource]));
-  const selectedFiles = resourceIds?.filter((id) => snapshotById.get(id)?.type === "file") ?? [];
-  const selectedFolders = resourceIds?.filter((id) => snapshotById.get(id)?.type !== "file") ?? [];
-  const filesById = new Map<string, GoogleDriveFile>();
-  for (const fileId of selectedFiles) {
-    const file = await providerJson<GoogleDriveFile>(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,modifiedTime,webViewLink,size,parents`,
-      accessToken
-    );
-    filesById.set(file.id, file);
-  }
-  const queries = selectedFolders.length
-    ? selectedFolders.map((folderId) => `'${folderId.replace(/'/g, "\\'")}' in parents and trashed=false and modifiedTime > '${modifiedAfter}'`)
-    : selectedFiles.length
-      ? []
-      : [`trashed=false and modifiedTime > '${modifiedAfter}'`];
-  for (const folderQuery of queries) {
-    if (filesById.size >= GOOGLE_DRIVE_SYNC_MEMORY_LIMIT) {
-      break;
-    }
-    const files = await listGoogleDriveFiles(accessToken, {
-      query: folderQuery,
-      orderBy: "modifiedTime desc",
-      maxFiles: Math.max(GOOGLE_DRIVE_SYNC_PAGE_SIZE, GOOGLE_DRIVE_SYNC_MEMORY_LIMIT - filesById.size)
-    });
-    for (const file of files) {
-      filesById.set(file.id, file);
-      if (filesById.size >= GOOGLE_DRIVE_SYNC_MEMORY_LIMIT) {
-        break;
-      }
-    }
-  }
-  const files = Array.from(filesById.values()).slice(0, GOOGLE_DRIVE_SYNC_MEMORY_LIMIT);
-  const memories: SourceMemory[] = [];
-  for (const file of files) {
-    const content = await readGoogleDriveFileText(accessToken, file);
-    memories.push({
-      id: `google-drive-${file.id}`,
-      title: file.name,
-      sourceName: "Google Drive",
-      createdAt: file.modifiedTime ?? new Date().toISOString(),
-      content: content || `Google Drive file: ${file.name}\nType: ${file.mimeType}\nURL: ${file.webViewLink ?? ""}`,
-      url: file.webViewLink,
-      metadata: { mimeType: file.mimeType, size: file.size }
-    });
+  interface TeamsMessage {
+    id: string;
+    createdDateTime?: string;
+    body?: { content?: string };
+    from?: {
+      user?: { displayName?: string };
+      application?: { displayName?: string };
+    };
   }
 
   interface OneDriveItem {
@@ -2233,17 +2031,6 @@ async function fetchGoogleDriveMemories(accessToken: string, resourceIds: string
   return runtimeKey || null;
 }
 
-interface GoogleDriveFile {
-  id: string;
-  name: string;
-  mimeType?: string;
-  modifiedTime?: string;
-  webViewLink?: string;
-  size?: string;
-  parents?: string[];
-}
-
-
 export async function hasOpenAIApiKey(): Promise<boolean> {
   return (await getOpenAIApiKey()) !== null;
 }
@@ -2330,39 +2117,3 @@ export async function deleteOpenAIApiKey(): Promise<void> {
     }
     return (await response.json()) as T;
   }
-  return undefined;
-}
-
-async function upsertConnectionRow(
-  row: Record<string, unknown>,
-  config: { url: string; key: string },
-  onConflict: "client_id,provider" | "client_id,provider,provider_account_id"
-): Promise<{ id?: string }> {
-  const rows = await supabaseRequest<Array<{ id?: string }>>(
-    `/rest/v1/client_source_connections?on_conflict=${encodeURIComponent(onConflict)}&select=id`,
-    {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-      body: JSON.stringify([row])
-    },
-    config
-  );
-  return rows[0] ?? {};
-}
-
-async function supabaseRequest<T>(path: string, init: RequestInit, config: { url: string; key: string }): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("apikey", config.key);
-  headers.set("authorization", `Bearer ${config.key}`);
-  headers.set("content-type", headers.get("content-type") ?? "application/json");
-  const response = await fetch(`${config.url}${path}`, { ...init, headers, cache: "no-store" });
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(`Supabase request failed: ${response.status} ${message.slice(0, 300)}`);
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-  const text = await response.text();
-  return text ? (JSON.parse(text) as T) : (undefined as T);
-}
