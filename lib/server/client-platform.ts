@@ -125,21 +125,32 @@ export type ClientUploadResult = ClientTrainingJob & {
   uploadDirectory: string;
 };
 
+export type ClientSignedUploadFileInput = {
+  name: string;
+  size: number;
+  type?: string;
+  lastModified?: number;
+};
+
 export type ClientSignedUploadFile = {
   name: string;
   size: number;
   type: string;
   path: string;
   signedUrl: string;
-  token: string;
 };
 
-export type ClientSignedUpload = {
+export type ClientStoredUploadFile = {
+  name: string;
+  size: number;
+  type: string;
+  path: string;
+};
+
+export type ClientSignedUploadSession = {
   jobId: string;
-  storagePrefix: string;
-  totalBytes: number;
+  uploadDirectory: string;
   files: ClientSignedUploadFile[];
-  storage: ClientBillingStatus;
 };
 
 export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
@@ -415,106 +426,68 @@ async function queueClientTrainingUploadFromStoredFiles(
   };
 }
 
-async function assertStorageQuota(config: SupabaseConfig, incomingBytes: number): Promise<{ client: BrainHqClientRow; allocation: StorageAllocationRow; quotaBytes: number; usedBytes: number }> {
+export async function createClientSignedTrainingUpload(input: { files: ClientSignedUploadFileInput[] }): Promise<ClientSignedUploadSession> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase storage is not configured for client uploads.");
+  }
+  const files = input.files.filter((file) => file.size > 0 && file.name.trim());
+  if (files.length === 0) {
+    throw new Error("Select at least one file to send for training.");
+  }
+
+  await ensureStorageBucket(config);
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const { client, allocation } = await ensureTongClientStorage(config);
   const quotaBytes = Math.max(toNumber(allocation.quota_bytes), currentTongPlan().quotaBytes);
   const usedBytes = Math.max(toNumber(allocation.used_bytes), toNumber(client.total_uploaded_bytes), initialUsedBytes());
-  if (usedBytes + incomingBytes > quotaBytes) {
-    throw new Error(`This upload is over the current storage plan. ${formatBytes(usedBytes)} used + ${formatBytes(incomingBytes)} incoming exceeds ${formatBytes(quotaBytes)}.`);
-  }
-  return { client, allocation, quotaBytes, usedBytes };
-}
-
-async function processQueuedClientTrainingUploads(config: SupabaseConfig, limit = 2): Promise<void> {
-  const rows = await supabaseRequest<Array<{ id: string; client_id: string }>>(
-    `/rest/v1/training_jobs?client_id=eq.${encodeURIComponent(getClientId())}&status=eq.queued&select=id,client_id&order=created_at.asc&limit=${limit}`,
-    { method: "GET" },
-    config
-  );
-  for (const row of rows) {
-    const result = await triggerBrainHqTrainingProcessing(row.id, row.client_id);
-    if (result?.reason) {
-      await recordTrainingProcessorNotice(config, row.id, result.reason);
-    }
-  }
-}
-
-async function triggerBrainHqTrainingProcessing(jobId: string, clientId: string): Promise<BrainHqTrainingProcessResult | null> {
-  const token = firstEnv("CLIENT_ADMIN_API_TOKEN", "BRAINHQ_CLIENT_SYNC_TOKEN");
-  if (!token) {
-    return {
-      jobId,
-      status: "queued",
-      reason: "CLIENT_ADMIN_API_TOKEN is not configured, so BrainHQ could not start OpenAI processing."
-    };
+  if (usedBytes + totalBytes > quotaBytes) {
+    throw new Error(`This upload is over the current storage plan. ${formatBytes(usedBytes)} used + ${formatBytes(totalBytes)} incoming exceeds ${formatBytes(quotaBytes)}.`);
   }
 
-  const baseUrl = brainHqParentUrl();
-  try {
-    const response = await fetch(`${baseUrl}/api/training-jobs/process`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ jobId, clientId, limit: 1 }),
-      cache: "no-store"
+  const clientId = getClientId();
+  const jobId = `${clientId}-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const storagePrefix = `${allocation.path_prefix}/client-uploads/${jobId}`;
+  const signedFiles: ClientSignedUploadFile[] = [];
+
+  for (const file of files) {
+    const storagePath = `${storagePrefix}/${randomUUID()}-${safeFileName(file.name)}`;
+    const signedUrl = await createSignedStorageUpload(config, config.bucket, storagePath, file);
+    signedFiles.push({
+      name: file.name,
+      size: file.size,
+      type: file.type || "application/octet-stream",
+      path: storagePath,
+      signedUrl
     });
-    const json = (await response.json().catch(() => null)) as BrainHqTrainingProcessResponse | null;
-    if (!response.ok) {
-      return {
-        jobId,
-        status: "queued",
-        reason: json?.error ?? `BrainHQ processor returned ${response.status}.`
-      };
-    }
-    return json?.results?.find((result) => result.jobId === jobId) ?? { jobId, status: "queued" };
-  } catch (error) {
-    return {
-      jobId,
-      status: "queued",
-      reason: error instanceof Error ? error.message : "BrainHQ processor request failed."
-    };
   }
+
+  return {
+    jobId,
+    uploadDirectory: `supabase://${config.bucket}/${storagePrefix}`,
+    files: signedFiles
+  };
 }
 
-async function loadClientTrainingJobRow(config: SupabaseConfig, jobId: string): Promise<TrainingJobRow | null> {
-  const rows = await supabaseRequest<TrainingJobRow[]>(
-    `/rest/v1/training_jobs?id=eq.${encodeURIComponent(jobId)}&client_id=eq.${encodeURIComponent(getClientId())}&select=id,created_at,updated_at,status,client_id,client_name,package_id,package_name,total_bytes,file_count,notes,manifest&limit=1`,
-    { method: "GET" },
-    config
-  );
-  return rows[0] ?? null;
-}
-
-async function recordTrainingProcessorNotice(config: SupabaseConfig, jobId: string, reason: string): Promise<void> {
-  try {
-    const current = await loadClientTrainingJobRow(config, jobId);
-    const manifest = {
-      ...(current?.manifest ?? {}),
-      trainingReason: reason,
-      lastClientProcessorAttemptAt: new Date().toISOString()
-    };
-    await supabaseRequest(
-      `/rest/v1/training_jobs?id=eq.${encodeURIComponent(jobId)}&client_id=eq.${encodeURIComponent(getClientId())}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          manifest,
-          updated_at: new Date().toISOString()
-        })
-      },
-      config
-    );
-  } catch {
-    // Do not fail the client upload after Supabase storage already accepted the file.
+export async function completeClientSignedTrainingUpload(input: { jobId: string; storedFiles: ClientStoredUploadFile[]; notes?: string }): Promise<ClientUploadResult> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase storage is not configured for client uploads.");
   }
-}
+  const storedFiles = input.storedFiles.filter((file) => file.size > 0 && file.name.trim() && file.path.trim());
+  if (!input.jobId.trim() || storedFiles.length === 0) {
+    throw new Error("No completed upload files were provided.");
+  }
 
-function brainHqParentUrl(): string {
-  const value = firstEnv("BRAINHQ_PARENT_APP_URL", "NEXT_PUBLIC_BRAINHQ_PARENT_APP_URL", "BRAINHQ_APP_URL", "NEXT_PUBLIC_APP_URL") ?? "https://brainhq.zip";
-  const trimmed = value.replace(/\/+$/, "");
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  for (const file of storedFiles) {
+    await assertStorageObjectExists(config, config.bucket, file.path, file.name);
+  }
+
+  return queueClientTrainingUploadFromStoredFiles({
+    jobId: input.jobId,
+    storedFiles,
+    notes: input.notes
+  });
 }
 
 export async function recordStorageUpgradeRequest(planId: string): Promise<ClientStoragePlan> {
@@ -854,6 +827,7 @@ function estimateTrainingMinutes(bytes: number, fileCount: number): number {
 }
 
 async function uploadStorageObject(config: SupabaseConfig, bucket: string, path: string, file: File): Promise<void> {
+  await ensureStorageBucket(config);
   const url = `${config.url}/storage/v1/object/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
   const response = await fetch(url, {
     method: "POST",
@@ -871,31 +845,218 @@ async function uploadStorageObject(config: SupabaseConfig, bucket: string, path:
   }
 }
 
-async function createSignedStorageUpload(config: SupabaseConfig, bucket: string, path: string): Promise<{ signedUrl: string; token: string }> {
-  const objectPath = `${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
-  const response = await fetch(`${config.url}/storage/v1/object/upload/sign/${objectPath}`, {
+async function queueClientTrainingUploadFromStoredFiles(input: { jobId: string; storedFiles: Array<{ name: string; size: number; type: string; path: string }>; notes?: string }): Promise<ClientUploadResult> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase storage is not configured for client uploads.");
+  }
+  const files = input.storedFiles.filter((file) => file.size > 0 && file.path.trim());
+  if (files.length === 0) {
+    throw new Error("No uploaded files were provided for training.");
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const { client, allocation } = await ensureTongClientStorage(config);
+  const quotaBytes = Math.max(toNumber(allocation.quota_bytes), currentTongPlan().quotaBytes);
+  const usedBytes = Math.max(toNumber(allocation.used_bytes), toNumber(client.total_uploaded_bytes), initialUsedBytes());
+  if (usedBytes + totalBytes > quotaBytes) {
+    throw new Error(`This upload is over the current storage plan. ${formatBytes(usedBytes)} used + ${formatBytes(totalBytes)} incoming exceeds ${formatBytes(quotaBytes)}.`);
+  }
+
+  const clientId = getClientId();
+  const clientName = getClientName();
+  const createdAt = new Date().toISOString();
+  const estimatedMinutes = estimateTrainingMinutes(totalBytes, files.length);
+  const estimatedCompletionAt = new Date(Date.now() + estimatedMinutes * 60_000).toISOString();
+  const plan = currentTongPlan();
+  const manifest = {
+    jobId: input.jobId,
+    status: "queued",
+    clientId,
+    clientName,
+    packageId: plan.planId,
+    packageName: plan.name,
+    existingClient: clientId === "tong",
+    reuseDeploymentUrl: client.deployment_url ?? defaultDeploymentUrl(),
+    totalBytes,
+    fileCount: files.length,
+    notes: input.notes?.trim() ?? "",
+    createdAt,
+    estimatedMinutes,
+    estimatedCompletionAt,
+    files
+  };
+
+  await supabaseRequest(
+    "/rest/v1/training_jobs",
+    {
+      method: "POST",
+      body: JSON.stringify([
+        {
+          id: input.jobId,
+          status: "queued",
+          client_id: clientId,
+          client_name: clientName,
+          package_id: plan.planId,
+          package_name: plan.name,
+          total_bytes: totalBytes,
+          file_count: files.length,
+          notes: input.notes?.trim() ?? "",
+          triggered_by: "client_direct_upload",
+          scheduled_for: createdAt,
+          manifest
+        }
+      ])
+    },
+    config
+  );
+
+  await supabaseRequest(
+    "/rest/v1/brainhq_files",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        files.map((file) => ({
+          job_id: input.jobId,
+          file_name: file.name,
+          byte_size: file.size,
+          mime_type: file.type,
+          storage_bucket: config.bucket,
+          storage_path: file.path,
+          metadata: {
+            clientId,
+            source: "client_os_direct_upload"
+          }
+        }))
+      )
+    },
+    config
+  );
+
+  const nextUsedBytes = usedBytes + totalBytes;
+  await Promise.all([
+    supabaseRequest(
+      `/rest/v1/brainhq_client_storage_allocations?id=eq.${encodeURIComponent(allocation.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          used_bytes: nextUsedBytes,
+          status: nextUsedBytes > quotaBytes ? "over_quota" : "active",
+          updated_at: new Date().toISOString()
+        })
+      },
+      config
+    ),
+    supabaseRequest(
+      `/rest/v1/brainhq_clients?id=eq.${encodeURIComponent(clientId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          total_uploaded_bytes: nextUsedBytes,
+          storage_quota_bytes: quotaBytes,
+          status: "training",
+          updated_at: new Date().toISOString()
+        })
+      },
+      config
+    )
+  ]);
+
+  const billing = await getClientBillingStatus();
+  return {
+    ...trainingJobFromRow({
+      id: input.jobId,
+      created_at: createdAt,
+      updated_at: createdAt,
+      status: "queued",
+      client_id: clientId,
+      client_name: clientName,
+      package_id: plan.planId,
+      package_name: plan.name,
+      total_bytes: totalBytes,
+      file_count: files.length,
+      notes: input.notes?.trim() ?? "",
+      manifest
+    }),
+    storage: billing,
+    uploadDirectory: `supabase://${config.bucket}/${allocation.path_prefix}/client-uploads/${input.jobId}`
+  };
+}
+
+async function createSignedStorageUpload(config: SupabaseConfig, bucket: string, path: string, file: ClientSignedUploadFileInput): Promise<string> {
+  const url = `${config.url}/storage/v1/object/upload/sign/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       apikey: config.key,
       authorization: `Bearer ${config.key}`,
-      "content-type": "application/json"
+      "content-type": "application/json",
+      "x-upsert": "false"
     },
-    body: "{}"
+    body: JSON.stringify({ expiresIn: 60 * 60 * 2 })
   });
-  const json = (await response.json().catch(() => null)) as { url?: string; signedURL?: string; signedUrl?: string } | null;
+  const text = await response.text();
+  const json = parseJsonObject(text);
   if (!response.ok) {
-    throw new Error(`Could not create a direct upload URL: ${response.status} ${JSON.stringify(json ?? {}).slice(0, 220)}`);
+    throw new Error(`Supabase signed upload failed for ${file.name}: ${response.status} ${text.slice(0, 220)}`);
   }
-  const rawUrl = json?.signedUrl ?? json?.signedURL ?? json?.url;
-  if (!rawUrl) {
-    throw new Error("Supabase did not return a direct upload URL.");
+  const signedPath = stringFromJson(json, "signedURL") ?? stringFromJson(json, "signedUrl") ?? stringFromJson(json, "url");
+  if (!signedPath) {
+    throw new Error(`Supabase did not return a signed upload URL for ${file.name}.`);
   }
-  const signedUrl = rawUrl.startsWith("http") ? rawUrl : `${config.url}/storage/v1${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
-  const token = new URL(signedUrl).searchParams.get("token");
-  if (!token) {
-    throw new Error("Supabase direct upload URL did not include a token.");
+  return signedPath.startsWith("http") ? signedPath : `${config.url}/storage/v1${signedPath.startsWith("/") ? "" : "/"}${signedPath}`;
+}
+
+async function assertStorageObjectExists(config: SupabaseConfig, bucket: string, path: string, fileName: string): Promise<void> {
+  const url = `${config.url}/storage/v1/object/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const response = await fetch(url, {
+    method: "HEAD",
+    headers: {
+      apikey: config.key,
+      authorization: `Bearer ${config.key}`
+    },
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    throw new Error(`Uploaded file was not found in storage: ${fileName}.`);
   }
-  return { signedUrl, token };
+}
+
+async function ensureStorageBucket(config: SupabaseConfig): Promise<void> {
+  const limit = parseNumber(process.env.BRAINHQ_STORAGE_FILE_SIZE_LIMIT_BYTES ?? process.env.CLIENT_UPLOAD_FILE_SIZE_LIMIT_BYTES, 10 * GIB);
+  const body = JSON.stringify({
+    id: config.bucket,
+    name: config.bucket,
+    public: false,
+    file_size_limit: limit
+  });
+  const headers = {
+    apikey: config.key,
+    authorization: `Bearer ${config.key}`,
+    "content-type": "application/json"
+  };
+
+  const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
+    method: "POST",
+    headers,
+    body,
+    cache: "no-store"
+  });
+  if (!createResponse.ok && createResponse.status !== 400 && createResponse.status !== 409) {
+    const message = await createResponse.text();
+    throw new Error(`Supabase storage bucket could not be created: ${createResponse.status} ${message.slice(0, 220)}`);
+  }
+
+  const updateResponse = await fetch(`${config.url}/storage/v1/bucket/${encodeURIComponent(config.bucket)}`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ public: false, file_size_limit: limit }),
+    cache: "no-store"
+  });
+  if (!updateResponse.ok && updateResponse.status !== 404) {
+    const message = await updateResponse.text();
+    throw new Error(`Supabase storage bucket could not be configured: ${updateResponse.status} ${message.slice(0, 220)}`);
+  }
 }
 
 function getSupabaseConfig(): SupabaseConfig | null {
@@ -936,6 +1097,20 @@ async function supabaseRequest<T>(path: string, init: RequestInit, config: Supab
   }
   const text = await response.text();
   return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringFromJson(json: Record<string, unknown> | null, key: string): string | null {
+  const value = json?.[key];
+  return typeof value === "string" && value ? value : null;
 }
 
 function safeFileName(value: string): string {
