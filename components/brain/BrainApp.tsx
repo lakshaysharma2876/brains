@@ -560,7 +560,20 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           visualNodesVisible ? "" : "visual-hidden"
         ].join(" ")}
       >
-        <SourceRail state={state} onImport={(file) => void handleImport(file)} pending={importPending} readOnly={clientMode} />
+        <SourceRail
+          state={state}
+          onImport={(file) => void handleImport(file)}
+          pending={importPending}
+          readOnly={clientMode}
+          graph={visibleGraph}
+          activeNodeIds={visibleActiveNodeIds}
+          selectedNodeId={selectedNodeId}
+          queryPending={queryPending}
+          themeMode={themeMode}
+          simulationTheme={simulationTheme}
+          clusterColors={clusterColors}
+          onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+        />
         {visualNodesVisible ? (
           <section className="brain-graph-stage relative min-h-0 overflow-hidden border-x border-line bg-black">
             <GraphChrome
