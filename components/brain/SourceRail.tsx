@@ -23,7 +23,8 @@ type SimulationThemeId =
   | "cinema-chord"
   | "london-bloom"
   | "data-cathedral"
-  | "soft-boundary";
+  | "soft-boundary"
+  | "knowledge-weave";
 
 
 export function SourceRail({
@@ -49,7 +50,7 @@ export function SourceRail({
   selectedNodeId?: string | null;
   queryPending?: boolean;
   themeMode?: "dark" | "light";
-  simulationTheme?: SimulationThemeId;
+  simulationTheme?: SimulationThemeId | undefined ;
   clusterColors?: Record<string, string>;
   onSelectNode?: (nodeId: string) => void;
 }) {
