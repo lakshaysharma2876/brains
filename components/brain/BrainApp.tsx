@@ -31,6 +31,7 @@ import type { ChatModel } from "@/lib/core/cost";
 import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types";
 import {ApiKeyModal} from "./ApiKeyModal";
+import { NeuralGraphModal } from "./NeuralGraphModal";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
   ssr: false,
@@ -130,6 +131,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryError, setChatHistoryError] = useState("");
   const clientMode = mode === "client";
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
+  const [neuralGraphOpen, setNeuralGraphOpen] = useState(false);
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
   const restoredClientStateRef = useRef(false);
 
@@ -585,6 +587,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           simulationTheme={simulationTheme}
           clusterColors={clusterColors}
           onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+          onOpenNeuralGraph={() => setNeuralGraphOpen(true)}
         />
         {visualNodesVisible ? (
           <section className="brain-graph-stage relative min-h-0 overflow-hidden border-x border-line bg-black">
@@ -631,9 +634,19 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           />
 
           <ApiKeyModal
-    open={apiKeyOpen}
-    onClose={() => setApiKeyOpen(false)}
-/>
+            open={apiKeyOpen}
+            onClose={() => setApiKeyOpen(false)}
+          />
+          <NeuralGraphModal
+            open={neuralGraphOpen}
+            onClose={() => setNeuralGraphOpen(false)}
+            graph={visibleGraph}
+            activeNodeIds={visibleActiveNodeIds}
+            themeMode={themeMode}
+            clusterColors={clusterColors}
+            selectedNodeId={selectedNodeId}
+            onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+          />
           {chatExpanded ? null : <Inspector detail={nodeDetail} activeNodeIds={activeNodeIds} onOpenSkills={() => setSkillPanelOpen(true)} showSkills={!clientMode} />}
         </aside>
       </section>

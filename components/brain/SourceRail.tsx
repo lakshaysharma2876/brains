@@ -39,7 +39,8 @@ export function SourceRail({
   themeMode,
   simulationTheme,
   clusterColors,
-  onSelectNode
+  onSelectNode,
+  onOpenNeuralGraph
 }: {
   state: BrainState | null;
   onImport: (file: File) => void;
@@ -53,6 +54,7 @@ export function SourceRail({
   simulationTheme?: SimulationThemeId | undefined ;
   clusterColors?: Record<string, string>;
   onSelectNode?: (nodeId: string) => void;
+  onOpenNeuralGraph?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -131,32 +133,20 @@ export function SourceRail({
           </SourceGroup>
 
           <div className="mt-5 border-t border-line pt-4">
-            <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
-              <Network className="h-3.5 w-3.5" />
-              Knowledge Graph
-            </div>
-            {graph && activeNodeIds && themeMode && simulationTheme && clusterColors && onSelectNode ? (
-              <div className="relative mb-4 h-48 w-full overflow-hidden rounded-md border border-line bg-black">
-                <BrainGraph
-                  graph={graph}
-                  activeNodeIds={activeNodeIds}
-                  selectedNodeId={selectedNodeId ?? null}
-                  processing={queryPending}
-                  themeMode={themeMode}
-                  simulationTheme={simulationTheme}
-                  clusterColors={clusterColors}
-                  onSelectNode={onSelectNode}
-                />
+            <div className="mb-2 mt-4 flex items-center justify-between text-[11px] font-medium uppercase text-muted">
+              <div className="flex items-center gap-2">
+                <Tags className="h-3.5 w-3.5" />
+                Collections
               </div>
-            ) : (
-              <div className="mb-4 rounded-md border border-dashed border-line px-3 py-4 text-xs text-muted">
-                Graph not available yet.
-              </div>
-            )}
-
-            <div className="mb-2 mt-4 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
-              <Tags className="h-3.5 w-3.5" />
-              Collections
+              {onOpenNeuralGraph && (
+                <button
+                  onClick={onOpenNeuralGraph}
+                  className="rounded-md p-1 hover:bg-white/5 hover:text-mist"
+                  title="Visualize Neural Graph"
+                >
+                  <Network className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             {tagCounts.length > 0 ? (
               tagCounts.map(([label, count]) => (
