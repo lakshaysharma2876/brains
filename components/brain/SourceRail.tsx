@@ -1,19 +1,57 @@
 "use client";
 
 import { ChangeEvent, useMemo, useRef, useState } from "react";
-import { FileArchive, FileText, Inbox, Plus, Search, Tags, Upload } from "lucide-react";
+import { FileArchive, FileText, Inbox, Network, Plus, Search, Tags, Upload } from "lucide-react";
+import dynamic from "next/dynamic";
+import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState } from "./types";
+
+const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
+  ssr: false,
+  loading: () => <div className="flex h-full items-center justify-center text-xs text-muted">Initializing mini graph...</div>
+});
+
+type SimulationThemeId =
+  | "fluid-light"
+  | "crimson-synapse"
+  | "white-orbit"
+  | "bioelectric-reef"
+  | "circular-chord"
+  | "retro-orbital"
+  | "nostromo-terminal"
+  | "vector-iris"
+  | "cinema-chord"
+  | "london-bloom"
+  | "data-cathedral"
+  | "soft-boundary";
+
 
 export function SourceRail({
   state,
   onImport,
   pending,
-  readOnly = false
+  readOnly = false,
+  graph,
+  activeNodeIds,
+  selectedNodeId,
+  queryPending,
+  themeMode,
+  simulationTheme,
+  clusterColors,
+  onSelectNode
 }: {
   state: BrainState | null;
   onImport: (file: File) => void;
   pending: boolean;
   readOnly?: boolean;
+  graph?: SemanticGraph | ActivatedGraph | null;
+  activeNodeIds?: string[];
+  selectedNodeId?: string | null;
+  queryPending?: boolean;
+  themeMode?: "dark" | "light";
+  simulationTheme?: SimulationThemeId;
+  clusterColors?: Record<string, string>;
+  onSelectNode?: (nodeId: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -93,6 +131,29 @@ export function SourceRail({
 
           <div className="mt-5 border-t border-line pt-4">
             <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
+              <Network className="h-3.5 w-3.5" />
+              Knowledge Graph
+            </div>
+            {graph && activeNodeIds && themeMode && simulationTheme && clusterColors && onSelectNode ? (
+              <div className="relative mb-4 h-48 w-full overflow-hidden rounded-md border border-line bg-black">
+                <BrainGraph
+                  graph={graph}
+                  activeNodeIds={activeNodeIds}
+                  selectedNodeId={selectedNodeId ?? null}
+                  processing={queryPending}
+                  themeMode={themeMode}
+                  simulationTheme={simulationTheme}
+                  clusterColors={clusterColors}
+                  onSelectNode={onSelectNode}
+                />
+              </div>
+            ) : (
+              <div className="mb-4 rounded-md border border-dashed border-line px-3 py-4 text-xs text-muted">
+                Graph not available yet.
+              </div>
+            )}
+
+            <div className="mb-2 mt-4 flex items-center gap-2 text-[11px] font-medium uppercase text-muted">
               <Tags className="h-3.5 w-3.5" />
               Collections
             </div>
