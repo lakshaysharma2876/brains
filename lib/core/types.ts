@@ -39,10 +39,12 @@ export interface VectorSearchResult extends VectorItem {
   score: number;
 }
 
+export type GraphBuildMode = "legacy" | "knowledge-weave";
+
 export interface GraphNode {
   id: string;
   label: string;
-  type: "document" | "chunk" | "entity" | "cluster" | "query";
+  type: "source" | "document" | "chunk" | "entity" | "cluster" | "query";
   clusterId: string;
   documentId?: string;
   chunkId?: string;

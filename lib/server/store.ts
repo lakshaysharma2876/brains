@@ -9,7 +9,7 @@ import { chunkDocuments, inferTags, ingestText, parseMbox } from "@/lib/core/ing
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
-import { getAssistantFallbackName, getClientId, getClientName } from "@/lib/server/client-os";
+import { getAssistantFallbackName, getClientId, getClientName, TONG_CLIENT_ID } from "@/lib/server/client-os";
 import { listClientTrainingJobs, type ClientTrainingFile, type ClientTrainingJob } from "@/lib/server/client-platform";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
@@ -370,7 +370,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
 
   private rebuild(): void {
     this.chunks = chunkDocuments(this.documents, { maxTokens: 80 });
-    this.graph = buildSemanticGraph(this.documents, this.chunks);
+    this.graph = buildSemanticGraph(this.documents, this.chunks, { mode: graphModeForClient() });
   }
 
   private async hydrateFromBrainHqTrainingJobs(processQueued: boolean): Promise<void> {
@@ -402,6 +402,10 @@ If the corpus has not been indexed or no strong source match exists, say that in
     this.indexStatus = "ready";
     this.rebuild();
   }
+}
+
+function graphModeForClient() {
+  return getClientId() === TONG_CLIENT_ID ? "legacy" : "knowledge-weave";
 }
 
 let storePromise: Promise<BrainStore> | null = null;

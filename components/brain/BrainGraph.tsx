@@ -19,7 +19,8 @@ type SimulationThemeId =
   | "cinema-chord"
   | "london-bloom"
   | "data-cathedral"
-  | "soft-boundary";
+  | "soft-boundary"
+  | "knowledge-weave";
 
 interface BrainGraphProps {
   graph: SemanticGraph | ActivatedGraph | null;
@@ -74,6 +75,7 @@ const GraphScene = memo(function GraphScene({
   const activeSet = useMemo(() => new Set(activeNodeIds), [activeNodeIds]);
   const particleGeometry = useMemo(() => createParticleGeometry(graph, activeSet, clusterColors, themeMode, simulationTheme), [graph, activeSet, clusterColors, simulationTheme, themeMode]);
   const edgeGeometry = useMemo(() => createEdgeGeometry(graph, false), [graph]);
+  const weaveGeometry = useMemo(() => createWeaveGeometry(graph, activeSet, clusterColors, themeMode, simulationTheme), [graph, activeSet, clusterColors, simulationTheme, themeMode]);
   const activeEdgeGeometry = useMemo(() => createEdgeGeometry(graph, true, activeSet), [graph, activeSet]);
   const activeWaveNodes = useMemo(() => {
     const nodes = graph.nodes
@@ -104,9 +106,15 @@ const GraphScene = memo(function GraphScene({
         <pointsMaterial size={themeMode === "light" ? 0.038 : 0.052} vertexColors transparent opacity={themeMode === "light" ? 0.58 : 0.78} sizeAttenuation depthWrite={false} />
       </points>
 
-      <lineSegments geometry={edgeGeometry}>
-        <lineBasicMaterial color={theme.edge} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
-      </lineSegments>
+      {simulationTheme === "knowledge-weave" ? (
+        <lineSegments geometry={weaveGeometry}>
+          <lineBasicMaterial vertexColors transparent opacity={themeMode === "light" ? 0.68 : 0.78} blending={THREE.AdditiveBlending} depthWrite={false} />
+        </lineSegments>
+      ) : (
+        <lineSegments geometry={edgeGeometry}>
+          <lineBasicMaterial color={theme.edge} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
+        </lineSegments>
+      )}
       <lineSegments geometry={activeEdgeGeometry}>
         <lineBasicMaterial ref={activeMaterial} color={theme.warmLight} transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
@@ -579,7 +587,17 @@ function graphTheme(themeMode: "dark" | "light", simulationTheme: SimulationThem
       edge: "#294264",
       query: "#ffffff"
     },
-    "soft-boundary": baseDarkGraphTheme()
+    "soft-boundary": baseDarkGraphTheme(),
+    "knowledge-weave": {
+      background: "#061026",
+      fog: "#0a1730",
+      hemi: "#f8dec2",
+      ground: "#08322b",
+      warmLight: "#ff7e69",
+      coolLight: "#70ffd3",
+      edge: "#f1d8b8",
+      query: "#fff7e6"
+    }
   };
 
   const lightThemes: Record<SimulationThemeId, ReturnType<typeof baseLightGraphTheme>> = {
@@ -684,7 +702,17 @@ function graphTheme(themeMode: "dark" | "light", simulationTheme: SimulationThem
       edge: "#9eadca",
       query: "#005ee8"
     },
-    "soft-boundary": baseLightGraphTheme()
+    "soft-boundary": baseLightGraphTheme(),
+    "knowledge-weave": {
+      background: "#f8f2e9",
+      fog: "#dfd1c1",
+      hemi: "#fff1dc",
+      ground: "#b6d6c9",
+      warmLight: "#d45f51",
+      coolLight: "#168f80",
+      edge: "#cdb799",
+      query: "#8a332a"
+    }
   };
 
   return themeMode === "light" ? lightThemes[simulationTheme] : darkThemes[simulationTheme];
@@ -771,6 +799,95 @@ function createParticleGeometry(
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   return geometry;
+}
+
+function createWeaveGeometry(
+  graph: SemanticGraph | ActivatedGraph,
+  activeSet: Set<string>,
+  clusterColors: Record<string, string>,
+  themeMode: "dark" | "light",
+  simulationTheme: SimulationThemeId
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  if ("queryNode" in graph && graph.queryNode) {
+    nodeById.set(graph.queryNode.id, graph.queryNode);
+  }
+
+  const theme = graphTheme(themeMode, simulationTheme);
+  const warm = new THREE.Color(theme.warmLight);
+  const cool = new THREE.Color(theme.coolLight);
+  const silk = new THREE.Color(theme.edge);
+  const temp = new THREE.Color();
+
+  for (const edge of graph.edges) {
+    if (edge.type === "query") {
+      continue;
+    }
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    if (!source || !target) {
+      continue;
+    }
+
+    const hash = stableHash(edge.id);
+    const active = activeSet.has(edge.source) || activeSet.has(edge.target);
+    const sourceColor = new THREE.Color(clusterColors[source.clusterId] ?? source.color);
+    const targetColor = new THREE.Color(clusterColors[target.clusterId] ?? target.color);
+    const blend = ((hash >>> 5) % 1000) / 1000;
+    const lineColor =
+      edge.type === "source"
+        ? temp.copy(source.type === "source" ? warm : silk).lerp(source.type === "source" ? targetColor : sourceColor, themeMode === "light" ? 0.42 : 0.58).clone()
+        : temp.copy(warm).lerp(cool, blend).lerp(sourceColor.lerp(targetColor, 0.5), active ? 0.48 : 0.3).clone();
+
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const dz = target.z - source.z;
+    const flatLength = Math.hypot(dx, dz) || 1;
+    const distance = Math.hypot(dx, dy, dz);
+    const perpX = -dz / flatLength;
+    const perpZ = dx / flatLength;
+    const side = ((hash >>> 12) % 1000) / 1000 - 0.5;
+    const segments = edge.type === "source" ? 7 : 10;
+    const arc = edge.type === "source" ? 1.9 + distance * 0.04 : 3.2 + Math.min(7.2, distance * 0.14);
+    const lift = edge.type === "source" ? 2.4 : 3.8 + Math.min(6.2, distance * 0.09);
+    const intensity = Math.min(1.18, Math.max(0.3, (edge.weight || 0.24) * (active ? 1.45 : edge.type === "source" ? 0.96 : 0.78)));
+
+    for (let index = 0; index < segments; index += 1) {
+      const start = curvePoint(source, target, index / segments, perpX, perpZ, side, arc, lift, hash);
+      const end = curvePoint(source, target, (index + 1) / segments, perpX, perpZ, side, arc, lift, hash);
+      positions.push(start[0], start[1], start[2], end[0], end[1], end[2]);
+      const fadeStart = intensity * (0.46 + Math.sin((index / segments) * Math.PI) * 0.5);
+      const fadeEnd = intensity * (0.46 + Math.sin(((index + 1) / segments) * Math.PI) * 0.5);
+      colors.push(lineColor.r * fadeStart, lineColor.g * fadeStart, lineColor.b * fadeStart, lineColor.r * fadeEnd, lineColor.g * fadeEnd, lineColor.b * fadeEnd);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function curvePoint(
+  source: GraphNode,
+  target: GraphNode,
+  t: number,
+  perpX: number,
+  perpZ: number,
+  side: number,
+  arc: number,
+  lift: number,
+  hash: number
+): [number, number, number] {
+  const wave = Math.sin(t * Math.PI);
+  const sway = Math.sin(t * Math.PI * 2 + (hash % 19)) * 0.45;
+  return [
+    source.x + (target.x - source.x) * t + perpX * (side * arc * wave + sway),
+    source.y + (target.y - source.y) * t + lift * wave + (((hash >>> 18) % 1000) / 1000 - 0.5) * 0.8 * wave,
+    source.z + (target.z - source.z) * t + perpZ * (side * arc * wave + sway)
+  ];
 }
 
 function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: boolean, activeSet = new Set<string>()): THREE.BufferGeometry {

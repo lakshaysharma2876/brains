@@ -15,12 +15,6 @@ export function ApiKeyModal({
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
 
-    useEffect(() => {
-        if (!open) return;
-
-        load();
-    }, [open]);
-
     async function load() {
         setLoading(true);
 
@@ -34,6 +28,15 @@ export function ApiKeyModal({
             setLoading(false);
         }
     }
+
+    useEffect(() => {
+        if (!open) return;
+
+        const handle = window.setTimeout(() => {
+            void load();
+        }, 0);
+        return () => window.clearTimeout(handle);
+    }, [open]);
 
     async function save() {
         setSaving(true);
