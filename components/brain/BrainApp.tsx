@@ -57,9 +57,11 @@ type SimulationThemeId =
   | "cinema-chord"
   | "london-bloom"
   | "data-cathedral"
-  | "soft-boundary";
+  | "soft-boundary"
+  | "knowledge-weave";
 
 const SIMULATION_THEMES: Array<{ id: SimulationThemeId; label: string }> = [
+  { id: "knowledge-weave", label: "Knowledge Weave" },
   { id: "fluid-light", label: "Fluid Web" },
   { id: "crimson-synapse", label: "Crimson Synapse" },
   { id: "white-orbit", label: "White Orbit" },
@@ -91,6 +93,16 @@ type ChatSessionSummary = {
   lastMessageAt: string;
 };
 
+const CLIENT_ID = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_ID || "client";
+const IS_TONG_CLIENT =
+  CLIENT_ID.toLowerCase() === "tong" ||
+  CLIENT_NAME.toLowerCase().includes("tong") ||
+  DEFAULT_ASSISTANT_NAME.toLowerCase() === "tony g";
+
+function clientStorageKey(key: string) {
+  return IS_TONG_CLIENT ? `tony-g-${key}` : `brainhq-${CLIENT_ID}-${key}`;
+}
+
 export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [state, setState] = useState<BrainState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -106,8 +118,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [shareCopied, setShareCopied] = useState(false);
   const [sourceRailOpen, setSourceRailOpen] = useState(true);
   const [chatExpanded, setChatExpanded] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
-  const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>("fluid-light");
+  const [themeMode, setThemeMode] = useState<ThemeMode>(IS_TONG_CLIENT ? "light" : "dark");
+  const [simulationTheme, setSimulationTheme] = useState<SimulationThemeId>(IS_TONG_CLIENT ? "fluid-light" : "knowledge-weave");
   const [assistantName, setAssistantName] = useState(DEFAULT_ASSISTANT_NAME);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [visualNodesVisible, setVisualNodesVisible] = useState(true);
@@ -174,19 +186,19 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       return;
     }
     restoredClientStateRef.current = true;
-    const savedTheme = window.localStorage.getItem("tony-g-theme");
+    const savedTheme = window.localStorage.getItem(clientStorageKey("theme"));
     if (savedTheme === "light" || savedTheme === "dark") {
       setThemeMode(savedTheme);
     }
-    const savedSimulationTheme = window.localStorage.getItem("tony-g-simulation-theme");
+    const savedSimulationTheme = window.localStorage.getItem(clientStorageKey("simulation-theme"));
     if (isSimulationThemeId(savedSimulationTheme)) {
       setSimulationTheme(savedSimulationTheme);
     }
-    const savedVisualNodes = window.localStorage.getItem("tony-g-visual-nodes-visible");
+    const savedVisualNodes = window.localStorage.getItem(clientStorageKey("visual-nodes-visible"));
     if (savedVisualNodes === "false") {
       setVisualNodesVisible(false);
     }
-    const savedChatSessionId = window.localStorage.getItem("tony-g-chat-session-id");
+    const savedChatSessionId = window.localStorage.getItem(clientStorageKey("chat-session-id"));
     if (savedChatSessionId) {
       setChatSessionId(savedChatSessionId);
       if (clientMode) {
@@ -202,7 +214,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     if (!clientMode) {
       return;
     }
-    const savedAssistantName = window.localStorage.getItem("tony-g-assistant-name");
+    const savedAssistantName = window.localStorage.getItem(clientStorageKey("assistant-name"));
     if (savedAssistantName) {
       setAssistantName(savedAssistantName);
     }
@@ -221,26 +233,26 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }, [clientMode]);
 
   useEffect(() => {
-    window.localStorage.setItem("tony-g-theme", themeMode);
+    window.localStorage.setItem(clientStorageKey("theme"), themeMode);
   }, [themeMode]);
 
   useEffect(() => {
-    window.localStorage.setItem("tony-g-simulation-theme", simulationTheme);
+    window.localStorage.setItem(clientStorageKey("simulation-theme"), simulationTheme);
   }, [simulationTheme]);
 
   useEffect(() => {
     if (clientMode) {
-      window.localStorage.setItem("tony-g-assistant-name", assistantName);
+      window.localStorage.setItem(clientStorageKey("assistant-name"), assistantName);
     }
   }, [assistantName, clientMode]);
 
   useEffect(() => {
-    window.localStorage.setItem("tony-g-visual-nodes-visible", String(visualNodesVisible));
+    window.localStorage.setItem(clientStorageKey("visual-nodes-visible"), String(visualNodesVisible));
   }, [visualNodesVisible]);
 
   useEffect(() => {
     if (chatSessionId) {
-      window.localStorage.setItem("tony-g-chat-session-id", chatSessionId);
+      window.localStorage.setItem(clientStorageKey("chat-session-id"), chatSessionId);
     }
   }, [chatSessionId]);
 
@@ -366,7 +378,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   async function handleNewChat() {
     setMessages([welcomeMessage]);
     setChatSessionId(null);
-    window.localStorage.removeItem("tony-g-chat-session-id");
+    window.localStorage.removeItem(clientStorageKey("chat-session-id"));
     setSelectedNodeId(null);
     setNodeDetail(null);
     setActiveNodeIds([]);
@@ -913,13 +925,14 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantName: string): ChatMessage {
+  const hasIndexedMemories = state.stats.chunkCount > 0;
   return {
     id: "welcome",
     role: "assistant",
-    content: state.corpus.realEmailCorpusIndexed
+    content: hasIndexedMemories
       ? clientMode
-        ? `Hi, I'm ${assistantName} inside BrainHQ, ${CLIENT_NAME}'s second brain. I can search ${state.corpus.messageCount.toLocaleString()} indexed memories, keep this chat in context, and show the source bubbles behind each answer.`
-        : `${CLIENT_NAME}'s memory is online with ${state.corpus.messageCount.toLocaleString()} indexed messages and ${state.stats.chunkCount.toLocaleString()} chunks. Ask about decisions, projects, people, operations, finance, travel, or legal context.`
+        ? `Hi, I'm ${assistantName} inside BrainHQ, ${CLIENT_NAME}'s second brain. I can search ${state.stats.chunkCount.toLocaleString()} indexed memories, keep this chat in context, and show the source bubbles behind each answer.`
+        : `${CLIENT_NAME}'s memory is online with ${state.stats.documentCount.toLocaleString()} source documents and ${state.stats.chunkCount.toLocaleString()} chunks. Ask about decisions, projects, people, operations, finance, travel, or legal context.`
       : `${assistantName} does not have the indexed memory loaded yet.`
   };
 }
@@ -992,7 +1005,8 @@ const SIMULATION_CLUSTER_COLORS: Record<SimulationThemeId, readonly string[]> = 
   "cinema-chord": ["#ff6b31", "#19d2ff", "#f4c542", "#f22f56", "#7a5cff", "#2fdf75", "#ff9a22", "#3fd6c5", "#f252a9", "#dce1e8"],
   "london-bloom": ["#8ad7e8", "#f7d9c8", "#b9efe2", "#c7d9ff", "#f9f1da", "#9cc9d6", "#d7f7e8", "#f4c7d8", "#95bdec", "#fff7e6"],
   "data-cathedral": ["#00a9ff", "#f5c84b", "#ff2a3c", "#1bcf72", "#ffffff", "#2b6cff", "#f47820", "#20e7ff", "#b8c2d6", "#e82878"],
-  "soft-boundary": ["#ff584c", "#1f8fff", "#159447", "#f2c400", "#ff8bc4", "#35b9ff", "#2da95f", "#ff6b5f", "#62aaff", "#f1a900"]
+  "soft-boundary": ["#ff584c", "#1f8fff", "#159447", "#f2c400", "#ff8bc4", "#35b9ff", "#2da95f", "#ff6b5f", "#62aaff", "#f1a900"],
+  "knowledge-weave": ["#f1d8b8", "#70ffd3", "#ff7e69", "#fff7e6", "#42d6ff", "#ffb069", "#6ce58d", "#ff5f8f", "#b3e8ff", "#d7f2cf"]
 } as const;
 
 function createClusterColorMap(clusters: BrainState["graph"]["clusters"], simulationTheme: SimulationThemeId): Record<string, string> {

@@ -1,5 +1,5 @@
 import { buildSemanticGraph } from "./graph";
-import type { BrainIndex, KnowledgeChunk, KnowledgeDocument, SemanticGraph, StyleProfile, TrainingExample } from "./types";
+import type { BrainIndex, GraphBuildMode, KnowledgeChunk, KnowledgeDocument, SemanticGraph, StyleProfile, TrainingExample } from "./types";
 
 export function createEmptyGraph(): SemanticGraph {
   return {
@@ -20,7 +20,8 @@ export function createBrainIndex({
   embeddingDimensions,
   clientName = process.env.BRAINHQ_CLIENT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ?? "Client",
   sourceLabel = `${process.env.BRAINHQ_CLIENT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME ?? "Client"} memory export`,
-  graphNodeLimit = 3000
+  graphNodeLimit = 3000,
+  graphMode = "legacy"
 }: {
   documents: KnowledgeDocument[];
   chunks: KnowledgeChunk[];
@@ -32,6 +33,7 @@ export function createBrainIndex({
   clientName?: string;
   sourceLabel?: string;
   graphNodeLimit?: number;
+  graphMode?: GraphBuildMode;
 }): BrainIndex {
   const embeddedChunks = chunks.filter(
     (chunk): chunk is Required<Pick<KnowledgeChunk, "id" | "documentId" | "text" | "tokenCount" | "embedding">> =>
@@ -40,7 +42,7 @@ export function createBrainIndex({
   const visualChunks = embeddedChunks.slice(0, graphNodeLimit);
   const visualDocumentIds = new Set(visualChunks.map((chunk) => chunk.documentId));
   const visualDocuments = documents.filter((document) => visualDocumentIds.has(document.id));
-  const graph = buildSemanticGraph(visualDocuments, visualChunks);
+  const graph = buildSemanticGraph(visualDocuments, visualChunks, { mode: graphMode });
 
   return {
     version: 1,

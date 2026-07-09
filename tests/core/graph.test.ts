@@ -65,4 +65,15 @@ describe("semantic graph", () => {
     expect(activated.nodes.find((node) => node.id === graph.nodes[0].id)?.activation).toBeDefined();
     expect(graph.nodes.every((node) => node.activation === undefined)).toBe(true);
   });
+
+  it("connects sources, documents, chunks, and similarity links in knowledge-weave mode", () => {
+    const graph = buildSemanticGraph(documents, chunks, { mode: "knowledge-weave" });
+
+    expect(graph.nodes.filter((node) => node.type === "source")).toHaveLength(1);
+    expect(graph.nodes.filter((node) => node.type === "document")).toHaveLength(documents.length);
+    expect(graph.nodes.filter((node) => node.type === "chunk")).toHaveLength(chunks.length);
+    expect(graph.edges.some((edge) => edge.type === "source" && edge.source.startsWith("source-") && edge.target.startsWith("document-"))).toBe(true);
+    expect(graph.edges.some((edge) => edge.type === "source" && edge.source.startsWith("document-") && edge.target.startsWith("node-"))).toBe(true);
+    expect(graph.edges.some((edge) => edge.type === "similarity")).toBe(true);
+  });
 });

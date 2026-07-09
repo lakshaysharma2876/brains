@@ -1,5 +1,5 @@
 import { getSourceConnector, isConnectorConfigured } from "@/lib/server/client-os";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("Client OS source connector configuration", () => {
   beforeEach(() => {

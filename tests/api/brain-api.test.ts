@@ -12,6 +12,8 @@ const AUTH_COOKIE = `tong_client_auth=${createTongAuthToken()}`;
 
 describe("brain API routes", () => {
   beforeEach(() => {
+    process.env.BRAINHQ_CLIENT_ID = "tong";
+    process.env.BRAINHQ_CLIENT_NAME = "Tong Guan";
     process.env.BRAIN_INDEX_PATH = "data/private/__missing-test-brain-index.json";
     delete process.env.BRAIN_INDEX_URL;
     delete process.env.OPENAI_BRAIN_INDEX_FILE_ID;
