@@ -2031,8 +2031,6 @@
   return runtimeKey || null;
 }
 
-
-
 export async function hasOpenAIApiKey(): Promise<boolean> {
   return (await getOpenAIApiKey()) !== null;
 }
