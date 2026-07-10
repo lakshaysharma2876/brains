@@ -20,7 +20,8 @@ type SimulationThemeId =
   | "london-bloom"
   | "data-cathedral"
   | "soft-boundary"
-  | "knowledge-weave";
+  | "knowledge-weave"
+  | "knowledge-graph-workflow";
 
 interface BrainGraphProps {
   graph: SemanticGraph | ActivatedGraph | null;
@@ -1741,15 +1742,16 @@ function graphTheme(themeMode: "dark" | "light", simulationTheme: SimulationThem
     },
     "soft-boundary": baseDarkGraphTheme(),
     "knowledge-weave": {
-      background: "#03091c",
-      fog: "#071634",
-      hemi: "#6abfff",
-      ground: "#0a1e36",
-      warmLight: "#ff807a",
-      coolLight: "#58f4ff",
-      edge: "#dbeaff",
-      query: "#f7fbff"
-    }
+      background: "#061026",
+      fog: "#0a1730",
+      hemi: "#f8dec2",
+      ground: "#08322b",
+      warmLight: "#ff7e69",
+      coolLight: "#70ffd3",
+      edge: "#f1d8b8",
+      query: "#fff7e6"
+    },
+    "knowledge-graph-workflow": baseDarkGraphTheme()
   };
 
   const lightThemes: Record<SimulationThemeId, ReturnType<typeof baseLightGraphTheme>> = {
@@ -1864,7 +1866,8 @@ function graphTheme(themeMode: "dark" | "light", simulationTheme: SimulationThem
       coolLight: "#168f80",
       edge: "#cdb799",
       query: "#8a332a"
-    }
+    },
+    "knowledge-graph-workflow": baseLightGraphTheme()
   };
 
   return themeMode === "light" ? lightThemes[simulationTheme] : darkThemes[simulationTheme];

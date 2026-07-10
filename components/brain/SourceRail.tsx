@@ -24,7 +24,8 @@ type SimulationThemeId =
   | "london-bloom"
   | "data-cathedral"
   | "soft-boundary"
-  | "knowledge-weave";
+  | "knowledge-weave"
+  | "knowledge-graph-workflow";
 
 
 export function SourceRail({

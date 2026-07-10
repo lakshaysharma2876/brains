@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!isTongClientAuthorized(request)) {
     return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
   }
-  const body = (await request.json()) as { question?: string; model?: string; sessionId?: string; history?: unknown };
+  const body = (await request.json()) as { question?: string; model?: string; sessionId?: string; simulationTheme?: string; history?: unknown };
   if (!body.question?.trim()) {
     return NextResponse.json({ error: "Query requires a question." }, { status: 400 });
   }
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     sessionId: body.sessionId,
     fallbackMessages: normalizeClientHistory(body.history)
   });
-  const result = await store.query(body.question, model, chatMemory);
+  const result = await store.query(body.question, model, chatMemory, body.simulationTheme);
   try {
     await rememberChatTurn({
       sessionId: chatMemory.sessionId,
