@@ -1024,10 +1024,12 @@ async function createS3ClientTrainingUpload(input: { files: File[]; notes?: stri
       path: storagePath
     });
   }
-  return {
-    ...(await buildS3TrainingJob(jobId, savedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
-    storage: s3BillingStatus()
-  };
+  return recordS3ClientTrainingUpload({
+    jobId,
+    storagePrefix,
+    files: savedFiles,
+    notes: input.notes
+  });
 }
 
 async function createS3ClientSignedUpload(input: { files: Array<{ name: string; size: number; type?: string }> }): Promise<ClientSignedUpload> {
@@ -1090,10 +1092,12 @@ async function completeS3ClientSignedUpload(input: { jobId: string; files: Array
   for (const file of savedFiles) {
     await assertS3ObjectExists(config, file.path, file.name);
   }
-  return {
-    ...(await buildS3TrainingJob(jobId, savedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
-    storage: s3BillingStatus()
-  };
+  return recordS3ClientTrainingUpload({
+    jobId,
+    storagePrefix,
+    files: savedFiles,
+    notes: input.notes
+  });
 }
 
 async function createS3ClientSignedTrainingUpload(input: { files: ClientSignedUploadFileInput[] }): Promise<ClientSignedUploadSession> {
@@ -1152,43 +1156,121 @@ async function completeS3ClientSignedTrainingUpload(input: { jobId: string; stor
   for (const file of storedFiles) {
     await assertS3ObjectExists(config, file.path, file.name);
   }
-  return {
-    ...(await buildS3TrainingJob(jobId, storedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
-    storage: s3BillingStatus()
-  };
+  return recordS3ClientTrainingUpload({
+    jobId,
+    storagePrefix,
+    files: storedFiles,
+    notes: input.notes
+  });
 }
 
-async function buildS3TrainingJob(
-  jobId: string,
-  files: Array<{ name: string; size: number; type: string; path: string }>,
-  notes?: string,
-  uploadDirectory = ""
-): Promise<ClientUploadResult> {
+async function recordS3ClientTrainingUpload(input: {
+  jobId: string;
+  storagePrefix: string;
+  files: Array<{ name: string; size: number; type: string; path: string }>;
+  notes?: string;
+}): Promise<ClientUploadResult> {
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("Supabase is not configured for client training records.");
+  }
   const clientId = getClientId();
   const clientName = getClientName();
   const createdAt = new Date().toISOString();
-  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-  const estimatedMinutes = estimateTrainingMinutes(totalBytes, files.length);
+  const totalBytes = input.files.reduce((sum, file) => sum + file.size, 0);
+  const estimatedMinutes = estimateTrainingMinutes(totalBytes, input.files.length);
   const estimatedCompletionAt = new Date(Date.now() + estimatedMinutes * 60_000).toISOString();
   const plan = currentTongPlan();
-  return {
-    jobId,
+  const manifest = {
+    jobId: input.jobId,
     status: "queued",
     clientId,
     clientName,
     packageId: plan.planId,
     packageName: plan.name,
+    existingClient: true,
+    reuseDeploymentUrl: defaultDeploymentUrl(),
     totalBytes,
-    fileCount: files.length,
-    notes: notes?.trim() ?? "",
+    fileCount: input.files.length,
+    notes: input.notes?.trim() ?? "",
     createdAt,
-    updatedAt: createdAt,
     estimatedMinutes,
     estimatedCompletionAt,
-    remainingSeconds: Math.max(0, Math.ceil((new Date(estimatedCompletionAt).getTime() - Date.now()) / 1000)),
-    files,
+    files: input.files
+  };
+
+  await supabaseRequest(
+    "/rest/v1/training_jobs",
+    {
+      method: "POST",
+      body: JSON.stringify([
+        {
+          id: input.jobId,
+          status: "queued",
+          client_id: clientId,
+          client_name: clientName,
+          package_id: plan.planId,
+          package_name: plan.name,
+          total_bytes: totalBytes,
+          file_count: input.files.length,
+          notes: input.notes?.trim() ?? "",
+          triggered_by: "manual_upload",
+          scheduled_for: createdAt,
+          manifest
+        }
+      ])
+    },
+    config
+  );
+
+  await supabaseRequest(
+    "/rest/v1/brainhq_files",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        input.files.map((file) => ({
+          job_id: input.jobId,
+          file_name: file.name,
+          byte_size: file.size,
+          mime_type: file.type,
+          storage_bucket: getS3Config()?.bucket ?? "",
+          storage_path: file.path,
+          metadata: {
+            clientId,
+            source: "client_os_upload",
+            provider: "s3"
+          }
+        }))
+      )
+    },
+    config
+  );
+
+  const processing = await triggerBrainHqTrainingProcessing(input.jobId, clientId);
+  if (processing?.reason) {
+    await recordTrainingProcessorNotice(config, input.jobId, processing.reason);
+  }
+
+  const refreshedJob = await loadClientTrainingJobRow(config, input.jobId);
+  return {
+    ...trainingJobFromRow(
+      refreshedJob ?? {
+        id: input.jobId,
+        created_at: createdAt,
+        updated_at: createdAt,
+        status: processing?.status ?? "queued",
+        client_id: clientId,
+        client_name: clientName,
+        package_id: plan.planId,
+        package_name: plan.name,
+        total_bytes: totalBytes,
+        file_count: input.files.length,
+        notes: input.notes?.trim() ?? "",
+        manifest
+      }
+    ),
     storage: s3BillingStatus(),
-    uploadDirectory
+    uploadDirectory: `s3://${getS3Config()?.bucket ?? "unknown"}/${input.storagePrefix}`
   };
 }
 
