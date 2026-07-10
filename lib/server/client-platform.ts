@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { getAssistantFallbackName, getClientId, getClientName } from "./client-os";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { getAssistantFallbackName, getClientId, getClientName, TONG_CLIENT_ID } from "./client-os";
 
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
@@ -11,6 +11,13 @@ type SupabaseConfig = {
   url: string;
   key: string;
   bucket: string;
+};
+
+type S3Config = {
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
 };
 
 type StorageAllocationRow = {
@@ -162,6 +169,9 @@ export type ClientSignedUpload = {
 };
 
 export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
+  if (!isTongClient()) {
+    return s3BillingStatus();
+  }
   const config = getSupabaseConfig();
   if (!config) {
     return fallbackBillingStatus();
@@ -174,6 +184,9 @@ export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
 }
 
 export async function listClientTrainingJobs(limit = 12, options: { processQueued?: boolean } = {}): Promise<ClientTrainingJob[]> {
+  if (!isTongClient()) {
+    return [];
+  }
   const config = getSupabaseConfig();
   if (!config) {
     return [];
@@ -190,6 +203,9 @@ export async function listClientTrainingJobs(limit = 12, options: { processQueue
 }
 
 export async function createClientTrainingUpload(input: { files: File[]; notes?: string }): Promise<ClientUploadResult> {
+  if (!isTongClient()) {
+    return createS3ClientTrainingUpload(input);
+  }
   const config = getSupabaseConfig();
   if (!config) {
     throw new Error("Supabase storage is not configured for client uploads.");
@@ -227,6 +243,9 @@ export async function createClientTrainingUpload(input: { files: File[]; notes?:
 }
 
 export async function createClientSignedUpload(input: { files: Array<{ name: string; size: number; type?: string }> }): Promise<ClientSignedUpload> {
+  if (!isTongClient()) {
+    return createS3ClientSignedUpload(input);
+  }
   const config = getSupabaseConfig();
   if (!config) {
     throw new Error("Supabase storage is not configured for client uploads.");
@@ -269,6 +288,9 @@ export async function createClientSignedUpload(input: { files: Array<{ name: str
 }
 
 export async function completeClientSignedUpload(input: { jobId: string; files: Array<{ name: string; size: number; type?: string; path: string }>; notes?: string }): Promise<ClientUploadResult> {
+  if (!isTongClient()) {
+    return completeS3ClientSignedUpload(input);
+  }
   const config = getSupabaseConfig();
   if (!config) {
     throw new Error("Supabase storage is not configured for client uploads.");
@@ -436,6 +458,9 @@ async function queueClientTrainingUploadFromStoredFiles(
 }
 
 export async function createClientSignedTrainingUpload(input: { files: ClientSignedUploadFileInput[] }): Promise<ClientSignedUploadSession> {
+  if (!isTongClient()) {
+    return createS3ClientSignedTrainingUpload(input);
+  }
   const config = getSupabaseConfig();
   if (!config) {
     throw new Error("Supabase storage is not configured for client uploads.");
@@ -479,6 +504,9 @@ export async function createClientSignedTrainingUpload(input: { files: ClientSig
 }
 
 export async function completeClientSignedTrainingUpload(input: { jobId: string; storedFiles: ClientStoredUploadFile[]; notes?: string }): Promise<ClientUploadResult> {
+  if (!isTongClient()) {
+    return completeS3ClientSignedTrainingUpload(input);
+  }
   const config = getSupabaseConfig();
   if (!config) {
     throw new Error("Supabase storage is not configured for client uploads.");
@@ -973,6 +1001,197 @@ async function uploadStorageObject(config: SupabaseConfig, bucket: string, path:
   }
 }
 
+async function createS3ClientTrainingUpload(input: { files: File[]; notes?: string }): Promise<ClientUploadResult> {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("AWS S3 is not configured for client uploads.");
+  }
+  const files = input.files.filter((file) => file.size > 0);
+  if (files.length === 0) {
+    throw new Error("Select at least one file to send for training.");
+  }
+  const clientId = getClientId();
+  const jobId = createTrainingJobId(clientId);
+  const storagePrefix = `clients/${clientId}/client-uploads/${jobId}`;
+  const savedFiles = [];
+  for (const file of files) {
+    const storagePath = `${storagePrefix}/${randomUUID()}-${safeFileName(file.name)}`;
+    await uploadS3Object(config, storagePath, file.type || "application/octet-stream", Buffer.from(await file.arrayBuffer()));
+    savedFiles.push({
+      name: file.name,
+      size: file.size,
+      type: file.type || "application/octet-stream",
+      path: storagePath
+    });
+  }
+  return {
+    ...(await buildS3TrainingJob(jobId, savedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
+    storage: s3BillingStatus()
+  };
+}
+
+async function createS3ClientSignedUpload(input: { files: Array<{ name: string; size: number; type?: string }> }): Promise<ClientSignedUpload> {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("AWS S3 is not configured for client uploads.");
+  }
+  const files = input.files.filter((file) => file.size > 0 && String(file.name || "").trim());
+  if (files.length === 0) {
+    throw new Error("Select at least one file to send for training.");
+  }
+  const clientId = getClientId();
+  const jobId = createTrainingJobId(clientId);
+  const storagePrefix = `clients/${clientId}/client-uploads/${jobId}`;
+  const signedFiles: ClientSignedUpload["files"] = [];
+  for (const file of files) {
+    const storagePath = `${storagePrefix}/${randomUUID()}-${safeFileName(file.name)}`;
+    const signedUrl = createPresignedS3UploadUrl(config, storagePath, file.type || "application/octet-stream", 2 * 60 * 60);
+    const token = new URL(signedUrl).searchParams.get("X-Amz-Signature") ?? "";
+    signedFiles.push({
+      name: file.name,
+      size: file.size,
+      type: file.type || "application/octet-stream",
+      path: storagePath,
+      signedUrl,
+      token
+    });
+  }
+  return {
+    jobId,
+    storagePrefix,
+    totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+    files: signedFiles,
+    storage: s3BillingStatus()
+  };
+}
+
+async function completeS3ClientSignedUpload(input: { jobId: string; files: Array<{ name: string; size: number; type?: string; path: string }>; notes?: string }): Promise<ClientUploadResult> {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("AWS S3 is not configured for client uploads.");
+  }
+  const clientId = getClientId();
+  const jobId = safeJobId(input.jobId);
+  if (!jobId || !jobId.startsWith(`${clientId}-`)) {
+    throw new Error("Upload session does not belong to this client.");
+  }
+  const storagePrefix = `clients/${clientId}/client-uploads/${jobId}`;
+  const savedFiles = input.files
+    .map((file) => ({
+      name: String(file.name || "upload").trim() || "upload",
+      size: numberFromUnknown(file.size),
+      type: String(file.type || "application/octet-stream"),
+      path: String(file.path || "").trim()
+    }))
+    .filter((file) => file.size > 0 && file.path.startsWith(`${storagePrefix}/`));
+  if (savedFiles.length === 0) {
+    throw new Error("No completed uploads were received for training.");
+  }
+  for (const file of savedFiles) {
+    await assertS3ObjectExists(config, file.path, file.name);
+  }
+  return {
+    ...(await buildS3TrainingJob(jobId, savedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
+    storage: s3BillingStatus()
+  };
+}
+
+async function createS3ClientSignedTrainingUpload(input: { files: ClientSignedUploadFileInput[] }): Promise<ClientSignedUploadSession> {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("AWS S3 is not configured for client uploads.");
+  }
+  const files = input.files.filter((file) => file.size > 0 && file.name.trim());
+  if (files.length === 0) {
+    throw new Error("Select at least one file to send for training.");
+  }
+  const clientId = getClientId();
+  const jobId = `${clientId}-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const storagePrefix = `clients/${clientId}/client-uploads/${jobId}`;
+  const signedFiles: ClientSignedUploadFile[] = [];
+  for (const file of files) {
+    const storagePath = `${storagePrefix}/${randomUUID()}-${safeFileName(file.name)}`;
+    const signedUrl = createPresignedS3UploadUrl(config, storagePath, file.type || "application/octet-stream", 2 * 60 * 60);
+    signedFiles.push({
+      name: file.name,
+      size: file.size,
+      type: file.type || "application/octet-stream",
+      path: storagePath,
+      signedUrl
+    });
+  }
+  return {
+    jobId,
+    uploadDirectory: `s3://${config.bucket}/${storagePrefix}`,
+    files: signedFiles
+  };
+}
+
+async function completeS3ClientSignedTrainingUpload(input: { jobId: string; storedFiles: ClientStoredUploadFile[]; notes?: string }): Promise<ClientUploadResult> {
+  const config = getS3Config();
+  if (!config) {
+    throw new Error("AWS S3 is not configured for client uploads.");
+  }
+  const clientId = getClientId();
+  const jobId = safeJobId(input.jobId);
+  if (!jobId || !jobId.startsWith(`${clientId}-`)) {
+    throw new Error("Upload session does not belong to this client.");
+  }
+  const storagePrefix = `clients/${clientId}/client-uploads/${jobId}`;
+  const storedFiles = input.storedFiles
+    .map((file) => ({
+      name: String(file.name || "upload").trim() || "upload",
+      size: numberFromUnknown(file.size),
+      type: String(file.type || "application/octet-stream"),
+      path: String(file.path || "").trim()
+    }))
+    .filter((file) => file.size > 0 && file.path.startsWith(`${storagePrefix}/`));
+  if (storedFiles.length === 0) {
+    throw new Error("No completed upload files were provided.");
+  }
+  for (const file of storedFiles) {
+    await assertS3ObjectExists(config, file.path, file.name);
+  }
+  return {
+    ...(await buildS3TrainingJob(jobId, storedFiles, input.notes, `s3://${config.bucket}/${storagePrefix}`)),
+    storage: s3BillingStatus()
+  };
+}
+
+async function buildS3TrainingJob(
+  jobId: string,
+  files: Array<{ name: string; size: number; type: string; path: string }>,
+  notes?: string,
+  uploadDirectory = ""
+): Promise<ClientUploadResult> {
+  const clientId = getClientId();
+  const clientName = getClientName();
+  const createdAt = new Date().toISOString();
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const estimatedMinutes = estimateTrainingMinutes(totalBytes, files.length);
+  const estimatedCompletionAt = new Date(Date.now() + estimatedMinutes * 60_000).toISOString();
+  const plan = currentTongPlan();
+  return {
+    jobId,
+    status: "queued",
+    clientId,
+    clientName,
+    packageId: plan.planId,
+    packageName: plan.name,
+    totalBytes,
+    fileCount: files.length,
+    notes: notes?.trim() ?? "",
+    createdAt,
+    updatedAt: createdAt,
+    estimatedMinutes,
+    estimatedCompletionAt,
+    remainingSeconds: Math.max(0, Math.ceil((new Date(estimatedCompletionAt).getTime() - Date.now()) / 1000)),
+    files,
+    storage: s3BillingStatus(),
+    uploadDirectory
+  };
+}
+
 async function createSignedStorageUpload(config: SupabaseConfig, bucket: string, path: string, file: ClientSignedUploadFileInput): Promise<string> {
   const url = `${config.url}/storage/v1/object/upload/sign/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`;
   const response = await fetch(url, {
@@ -1062,6 +1281,22 @@ function getSupabaseConfig(): SupabaseConfig | null {
   return url && key ? { url: url.replace(/\/$/, ""), key, bucket } : null;
 }
 
+function getS3Config(): S3Config | null {
+  const region = firstEnv("AWS_REGION");
+  const bucket = firstEnv("AWS_S3_BUCKET");
+  const accessKeyId = firstEnv("AWS_ACCESS_KEY_ID");
+  const secretAccessKey = firstEnv("AWS_SECRET_ACCESS_KEY");
+  return region && bucket && accessKeyId && secretAccessKey ? { region, bucket, accessKeyId, secretAccessKey } : null;
+}
+
+function isTongClient(): boolean {
+  return getClientId() === TONG_CLIENT_ID;
+}
+
+function s3BillingStatus(): ClientBillingStatus {
+  return fallbackBillingStatus();
+}
+
 function firstEnv(...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = process.env[key]?.trim();
@@ -1070,6 +1305,92 @@ function firstEnv(...keys: string[]): string | undefined {
     }
   }
   return undefined;
+}
+
+async function uploadS3Object(config: S3Config, key: string, contentType: string, body: Buffer): Promise<void> {
+  const signedUrl = createPresignedS3UploadUrl(config, key, contentType, 60 * 60);
+  const response = await fetch(signedUrl, {
+    method: "PUT",
+    headers: { "content-type": contentType },
+    body: new Uint8Array(body),
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`S3 upload failed: ${response.status} ${message.slice(0, 220)}`);
+  }
+}
+
+async function assertS3ObjectExists(config: S3Config, key: string, fileName: string): Promise<void> {
+  const signedUrl = createPresignedS3UploadUrl(config, key, "application/octet-stream", 10 * 60, "HEAD");
+  const response = await fetch(signedUrl, { method: "HEAD", cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Uploaded file was not found in storage: ${fileName}.`);
+  }
+}
+
+function createPresignedS3UploadUrl(
+  config: S3Config,
+  key: string,
+  contentType: string,
+  expiresSeconds: number,
+  method: "PUT" | "HEAD" = "PUT"
+): string {
+  const now = new Date();
+  const amzDate = toAmzDate(now);
+  const dateStamp = amzDate.slice(0, 8);
+  const host = `${config.bucket}.s3.${config.region}.amazonaws.com`;
+  const credentialScope = `${dateStamp}/${config.region}/s3/aws4_request`;
+  const canonicalUri = `/${encodeS3Key(key)}`;
+  const signedHeaders = "host";
+  const searchParams = new URLSearchParams({
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${config.accessKeyId}/${credentialScope}`,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(expiresSeconds),
+    "X-Amz-SignedHeaders": signedHeaders
+  });
+  const canonicalQueryString = canonicalizeQuery(searchParams);
+  const canonicalHeaders = `host:${host}\n`;
+  const payloadHash = "UNSIGNED-PAYLOAD";
+  const canonicalRequest = [method, canonicalUri, canonicalQueryString, canonicalHeaders, signedHeaders, payloadHash].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, credentialScope, sha256Hex(canonicalRequest)].join("\n");
+  const signingKey = deriveS3SigningKey(config.secretAccessKey, dateStamp, config.region);
+  const signature = hmacHex(signingKey, stringToSign);
+  searchParams.set("X-Amz-Signature", signature);
+  return `https://${host}${canonicalUri}?${searchParams.toString()}`;
+}
+
+function encodeS3Key(key: string): string {
+  return key.split("/").map(encodeURIComponent).join("/");
+}
+
+function canonicalizeQuery(searchParams: URLSearchParams): string {
+  return Array.from(searchParams.entries())
+    .map(([key, value]) => [encodeURIComponent(key), encodeURIComponent(value)] as const)
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) => (leftKey === rightKey ? leftValue.localeCompare(rightValue) : leftKey.localeCompare(rightKey)))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+}
+
+function toAmzDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function hmacHex(key: Buffer | string, value: string): string {
+  return createHmac("sha256", key).update(value).digest("hex");
+}
+
+function deriveS3SigningKey(secretAccessKey: string, dateStamp: string, region: string): Buffer {
+  const kDate = createHmac("sha256", `AWS4${secretAccessKey}`).update(dateStamp).digest();
+  const kRegion = createHmac("sha256", kDate).update(region).digest();
+  const kService = createHmac("sha256", kRegion).update("s3").digest();
+  return createHmac("sha256", kService).update("aws4_request").digest();
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: SupabaseConfig): Promise<T> {
