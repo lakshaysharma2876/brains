@@ -9,6 +9,7 @@ import { chunkDocuments, inferTags, ingestText, parseMbox } from "@/lib/core/ing
 import { parseSkillsMarkdown } from "@/lib/core/skills";
 import { loadBrainIndex, resetBrainIndexCacheForTests } from "@/lib/server/index-loader";
 import { generateGroundedAnswer, generateVectorStoreAnswer } from "@/lib/server/openai-chat";
+import { processKnowledgeGraphWorkflow } from "@/lib/server/knowledge-graph";
 import { getAssistantFallbackName, getClientId, getClientName, TONG_CLIENT_ID } from "@/lib/server/client-os";
 import { listClientTrainingJobs, type ClientTrainingFile, type ClientTrainingJob } from "@/lib/server/client-platform";
 import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
@@ -241,7 +242,7 @@ If the corpus has not been indexed or no strong source match exists, say that in
     };
   }
 
-  async query(question: string, model: ChatModel = "gpt-5.5", chatMemory?: ChatMemoryContext) {
+  async query(question: string, model: ChatModel = "gpt-5.5", chatMemory?: ChatMemoryContext, simulationTheme?: string) {
     const chatRecallAnswer = createChatRecallAnswer(question, chatMemory);
     if (chatRecallAnswer) {
       return {
@@ -274,11 +275,34 @@ If the corpus has not been indexed or no strong source match exists, say that in
           this.chunks.length > 0
             ? activateGraphForQuery(this.graph, this.chunks, question, 12)
             : { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] };
+            
+        let knowledgeGraph = undefined;
+        if (simulationTheme === "knowledge-graph-workflow" && this.chunks.length > 0) {
+           const activeChunksText = graph.activeNodeIds
+             .map(id => this.chunks.find(c => c.id === id)?.text)
+             .filter(Boolean) as string[];
+             
+           const activeDocsText = graph.activeNodeIds
+             .map(id => {
+                const chunk = this.chunks.find(c => c.id === id);
+                if (!chunk) return null;
+                return this.documents.find(d => d.id === chunk.documentId)?.content;
+             })
+             .filter(Boolean) as string[];
+           
+           try {
+             knowledgeGraph = await processKnowledgeGraphWorkflow(question, activeChunksText, activeDocsText.slice(0, 3));
+           } catch (e) {
+             console.error("Knowledge graph workflow failed:", e);
+           }
+        }
+        
         return {
           answer: vectorAnswer.answer,
           citations: vectorAnswer.citations ?? [],
           activatedNodeIds: graph.activeNodeIds,
           graph,
+          knowledgeGraph,
           cost: calculateModelCost({
             model,
             inputTokens: vectorAnswer.inputTokens,
@@ -336,7 +360,29 @@ If the corpus has not been indexed or no strong source match exists, say that in
       clusters: response.graph.clusters,
       updatedAt: response.graph.updatedAt
     };
-    return response;
+    
+    let knowledgeGraph = undefined;
+    if (simulationTheme === "knowledge-graph-workflow" && this.chunks.length > 0) {
+       const activeChunksText = response.activatedNodeIds
+         .map(id => this.chunks.find(c => c.id === id)?.text)
+         .filter(Boolean) as string[];
+         
+       const activeDocsText = response.activatedNodeIds
+         .map(id => {
+            const chunk = this.chunks.find(c => c.id === id);
+            if (!chunk) return null;
+            return this.documents.find(d => d.id === chunk.documentId)?.content;
+         })
+         .filter(Boolean) as string[];
+       
+       try {
+         knowledgeGraph = await processKnowledgeGraphWorkflow(question, activeChunksText, activeDocsText.slice(0, 3));
+       } catch (e) {
+         console.error("Knowledge graph workflow failed:", e);
+       }
+    }
+    
+    return { ...response, knowledgeGraph };
   }
 
   nodeDetail(id: string) {
