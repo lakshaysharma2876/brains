@@ -45,28 +45,29 @@ export function BrainGraph(props: BrainGraphProps) {
   return (
     <Canvas
       className="h-full w-full"
-      camera={{ position: knowledgeWeave ? [8, 9, 52] : [0, 24, 62], fov: knowledgeWeave ? 42 : 50, near: 0.1, far: 220 }}
+      camera={{ position: knowledgeWeave ? [0.6, 6.6, 64] : [0, 24, 62], fov: knowledgeWeave ? 42 : 50, near: 0.1, far: 220 }}
       dpr={[1, 1.6]}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true }}
     >
       <color attach="background" args={[theme.background]} />
-      <fog attach="fog" args={[theme.fog, knowledgeWeave ? 30 : 38, knowledgeWeave ? 105 : 92]} />
-      <ambientLight intensity={props.themeMode === "light" ? 1.25 : 0.7} />
-      <hemisphereLight color={theme.hemi} groundColor={theme.ground} intensity={props.themeMode === "light" ? 1.1 : 0.7} />
-      <pointLight position={[10, 20, 18]} intensity={props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
-      <pointLight position={[-18, 4, -14]} intensity={props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
+      <fog attach="fog" args={[theme.fog, knowledgeWeave ? 34 : 38, knowledgeWeave ? 126 : 92]} />
+      <ambientLight intensity={knowledgeWeave ? (props.themeMode === "light" ? 1.05 : 0.58) : props.themeMode === "light" ? 1.25 : 0.7} />
+      <hemisphereLight color={theme.hemi} groundColor={theme.ground} intensity={knowledgeWeave ? (props.themeMode === "light" ? 0.92 : 0.58) : props.themeMode === "light" ? 1.1 : 0.7} />
+      <pointLight position={[10, 20, 18]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 7 : 13) : props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
+      <pointLight position={[-18, 4, -14]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 6 : 10) : props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
+      {knowledgeWeave ? <pointLight position={[0, 10, 26]} intensity={props.themeMode === "light" ? 5 : 9} color={theme.query} /> : null}
       <GraphScene {...props} graph={graph} />
       <OrbitControls
         enableDamping
         dampingFactor={0.08}
         enableRotate
         autoRotate={knowledgeWeave}
-        autoRotateSpeed={knowledgeWeave ? 0.16 : 0}
-        rotateSpeed={knowledgeWeave ? 0.42 : 0.35}
+        autoRotateSpeed={knowledgeWeave ? 0.08 : 0}
+        rotateSpeed={knowledgeWeave ? 0.32 : 0.35}
         zoomSpeed={0.7}
-        target={knowledgeWeave ? [0.8, -0.8, 0] : [0, 0, 0]}
-        minDistance={knowledgeWeave ? 24 : 12}
-        maxDistance={knowledgeWeave ? 76 : 96}
+        target={knowledgeWeave ? [1.8, 1.0, 0.6] : [0, 0, 0]}
+        minDistance={knowledgeWeave ? 28 : 12}
+        maxDistance={knowledgeWeave ? 82 : 96}
       />
     </Canvas>
   );
@@ -119,10 +120,10 @@ const GraphScene = memo(function GraphScene({
   useFrame(({ clock }) => {
     if (group.current) {
       if (knowledgeWeave) {
-        group.current.rotation.x = -0.08 + Math.sin(clock.elapsedTime * 0.06) * 0.018;
-        group.current.rotation.y = -0.24 + Math.sin(clock.elapsedTime * 0.05) * 0.035;
-        group.current.rotation.z = 0.035 + Math.cos(clock.elapsedTime * 0.045) * 0.012;
-        group.current.position.x = Math.sin(clock.elapsedTime * 0.04) * 0.16;
+        group.current.rotation.x = -0.045 + Math.sin(clock.elapsedTime * 0.06) * 0.012;
+        group.current.rotation.y = -0.16 + Math.sin(clock.elapsedTime * 0.05) * 0.026;
+        group.current.rotation.z = 0.012 + Math.cos(clock.elapsedTime * 0.045) * 0.008;
+        group.current.position.x = Math.sin(clock.elapsedTime * 0.04) * 0.1;
         group.current.position.y = Math.cos(clock.elapsedTime * 0.035) * 0.1;
       } else {
         group.current.rotation.y = Math.sin(clock.elapsedTime * 0.08) * 0.08;
@@ -138,19 +139,13 @@ const GraphScene = memo(function GraphScene({
   return (
     <group ref={group}>
       {weaveModel ? <BlueprintGrid themeMode={themeMode} /> : null}
-      {weaveModel ? <FocusTraceSourceRail themeMode={themeMode} /> : null}
-      {weaveModel
-        ? renderGraph.clusters
-            .filter((cluster) => cluster.nodeIds.length > 1 && cluster.id !== "sources")
-            .map((cluster) => <DimensionalClusterShell key={`dimensional-shell-${cluster.id}`} cluster={cluster} color={clusterColors[cluster.id] ?? cluster.color} themeMode={themeMode} />)
-        : null}
 
       <points geometry={particleGeometry}>
         <pointsMaterial
-          size={weaveModel ? (themeMode === "light" ? 0.045 : 0.064) : themeMode === "light" ? 0.038 : 0.052}
+          size={weaveModel ? (themeMode === "light" ? 0.035 : 0.052) : themeMode === "light" ? 0.038 : 0.052}
           vertexColors
           transparent
-          opacity={weaveModel ? (themeMode === "light" ? 0.34 : 0.42) : themeMode === "light" ? 0.58 : 0.78}
+          opacity={weaveModel ? (themeMode === "light" ? 0.24 : 0.34) : themeMode === "light" ? 0.58 : 0.78}
           sizeAttenuation
           depthWrite={false}
           blending={weaveModel ? THREE.AdditiveBlending : THREE.NormalBlending}
@@ -161,7 +156,7 @@ const GraphScene = memo(function GraphScene({
 
       {weaveModel ? (
         <lineSegments geometry={weaveGeometry}>
-          <lineBasicMaterial vertexColors transparent opacity={themeMode === "light" ? 0.54 : 0.72} blending={THREE.AdditiveBlending} depthWrite={false} />
+          <lineBasicMaterial vertexColors transparent opacity={themeMode === "light" ? 0.46 : 0.68} blending={THREE.AdditiveBlending} depthWrite={false} />
         </lineSegments>
       ) : (
         <lineSegments geometry={edgeGeometry}>
@@ -170,10 +165,9 @@ const GraphScene = memo(function GraphScene({
       )}
 
       {weaveModel ? <SignalPulses weaveModel={weaveModel} activeSet={activeSet} themeMode={themeMode} processing={Boolean(processing)} /> : null}
-      {weaveModel ? <FocusTraceCore themeMode={themeMode} /> : null}
 
       <lineSegments geometry={activeEdgeGeometry}>
-        <lineBasicMaterial ref={activeMaterial} color={theme.warmLight} transparent opacity={0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
+        <lineBasicMaterial ref={activeMaterial} color={theme.warmLight} transparent opacity={weaveModel ? 0.36 : 0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
 
       {!weaveModel && graph.clusters.map((cluster) => (
@@ -469,43 +463,6 @@ function ClusterMembrane({
   );
 }
 
-function DimensionalClusterShell({
-  cluster,
-  color,
-  themeMode
-}: {
-  cluster: SemanticGraph["clusters"][number];
-  color: string;
-  themeMode: "dark" | "light";
-}) {
-  const group = useRef<THREE.Group>(null);
-  const radius = Math.max(1.4, Math.min(5.6, Math.sqrt(cluster.nodeIds.length) * 0.42));
-
-  useFrame(({ clock }) => {
-    if (!group.current) {
-      return;
-    }
-    group.current.rotation.x = Math.sin(clock.elapsedTime * 0.09 + cluster.intensity) * 0.18;
-    group.current.rotation.y = clock.elapsedTime * 0.035 + cluster.intensity * 0.4;
-    group.current.rotation.z = Math.cos(clock.elapsedTime * 0.07) * 0.08;
-  });
-
-  return (
-    <group ref={group} position={cluster.centroid}>
-      <mesh scale={[radius * 0.82, radius * 0.58, radius * 1.08]}>
-        <sphereGeometry args={[1, 28, 16]} />
-        <meshBasicMaterial color={color} transparent opacity={themeMode === "light" ? 0.045 : 0.035} blending={THREE.AdditiveBlending} depthWrite={false} wireframe />
-      </mesh>
-      {[0, 1, 2].map((ringIndex) => (
-        <mesh key={ringIndex} rotation={[ringIndex * 0.72, Math.PI / 2 + ringIndex * 0.38, ringIndex * 0.28]}>
-          <torusGeometry args={[radius * (0.62 + ringIndex * 0.12), Math.max(0.006, radius * 0.008), 8, 96]} />
-          <meshBasicMaterial color={ringIndex === 1 ? brightenColor(color, 0.32) : color} transparent opacity={themeMode === "light" ? 0.16 : 0.2} blending={THREE.AdditiveBlending} depthWrite={false} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 function ZoomRevealLabels({
   graph,
   activeSet,
@@ -634,7 +591,9 @@ interface KnowledgeWeaveModel {
   spineGeometry: THREE.BufferGeometry;
 }
 
-const FOCUS_TRACE_SOURCE_RAIL_X = -18.4;
+const MEMORY_TOWER_HEIGHT = 24;
+const MEMORY_TOWER_HALF_HEIGHT = MEMORY_TOWER_HEIGHT / 2;
+const MEMORY_TOWER_COUNT = 8;
 
 function createKnowledgeWeaveModel(
   graph: SemanticGraph | ActivatedGraph,
@@ -705,7 +664,8 @@ function createKnowledgeWeaveModel(
   const renderNodes: GraphNode[] = graph.nodes.map((node): GraphNode => {
     const position = renderPositionById.get(node.id) ?? new THREE.Vector3(node.x, node.y, node.z);
     const columnIndex = nodeColumnIndex.get(node.id) ?? 1;
-    const row = clamp01((position.y + 11.5) / 23);
+    const towerCenter = radianceSectorCenter(columnIndex);
+    const row = clamp01((towerCenter.y + MEMORY_TOWER_HALF_HEIGHT - position.y) / MEMORY_TOWER_HEIGHT);
     const color = clusterColors[node.clusterId] ?? node.color;
     const slot: WeaveSlot = {
       key: `real-${node.id}`,
@@ -736,9 +696,7 @@ function createKnowledgeWeaveModel(
 
   const columns: WeaveColumn[] = buckets.map((bucket, index) => {
     const sortedNodes = [...bucket].sort(compareWeaveNodes);
-    const slots = sortedNodes.map((node) => nodeSlots.get(node.id)).filter((slot): slot is WeaveSlot => Boolean(slot));
-    const center = centroidForSlots(slots, radianceSectorCenter(index));
-    const yValues = slots.map((slot) => slot.y);
+    const center = radianceSectorCenter(index);
     const label = deriveColumnLabel(sortedNodes, clusterLabels, index);
     const color = deriveColumnColor(sortedNodes, clusterColors, index);
     const memoryCount = sortedNodes.filter((node) => node.type !== "source").length;
@@ -750,8 +708,8 @@ function createKnowledgeWeaveModel(
       index,
       x: center.x,
       z: center.z,
-      yTop: yValues.length > 0 ? Math.max(...yValues) : center.y + 4.4,
-      yBottom: yValues.length > 0 ? Math.min(...yValues) : center.y - 4.4,
+      yTop: center.y + MEMORY_TOWER_HALF_HEIGHT,
+      yBottom: center.y - MEMORY_TOWER_HALF_HEIGHT,
       nodeIds: sortedNodes.map((node) => node.id),
       memoryCount,
       activation: Math.min(1, activeCount / Math.max(1, sortedNodes.length)),
@@ -796,11 +754,11 @@ function createKnowledgeWeaveModel(
 }
 
 function chooseWeaveColumnCount() {
-  return 5;
+  return MEMORY_TOWER_COUNT;
 }
 
 function neuralLayerXs(columnCount: number) {
-  const base = [-12.6, -1.25, 6.8, 13.1, 18.4];
+  const base = [-24.2, -16.7, -8.3, -0.5, 7.3, 15.4, 22.3, 28.5];
   if (columnCount === base.length) {
     return base;
   }
@@ -808,8 +766,8 @@ function neuralLayerXs(columnCount: number) {
 }
 
 function neuralLayerNeuronCount(index: number) {
-  const counts = [34, 44, 30, 28, 28];
-  return counts[index] ?? 8;
+  const counts = [172, 138, 184, 156, 164, 146, 188, 112];
+  return counts[index] ?? 120;
 }
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -839,73 +797,58 @@ function nextSequence<Key extends number | string>(map: Map<Key, number>, key: K
 }
 
 function radianceSectorCenter(index: number): THREE.Vector3 {
-  const x = neuralLayerXs(5)[index] ?? lerp(-14, 14, index / 4);
-  const zDepths = [-7.4, 3.6, -4.9, 5.8, -2.2];
-  const yOffsets = [0.2, -0.9, 0.5, -0.45, 0.15];
+  const x = neuralLayerXs(MEMORY_TOWER_COUNT)[index] ?? lerp(-26, 28, index / Math.max(1, MEMORY_TOWER_COUNT - 1));
+  const zDepths = [1.4, -3.1, 4.6, -1.8, 2.9, -4.2, 1.7, 5.4];
+  const yOffsets = [0.7, -0.8, 1.0, -1.15, 0.5, -0.55, 0.78, -1.4];
   return new THREE.Vector3(x, yOffsets[index] ?? 0, zDepths[index] ?? 0);
 }
 
 function radianceSourcePosition(node: GraphNode, index: number, count: number) {
-  const hash = stableHash(`${node.id}:source-field`);
-  const progress = count <= 1 ? 0.5 : index / Math.max(1, count - 1);
-  const angle = progress * Math.PI * 1.35 - 0.62;
-  return new THREE.Vector3(
-    -18.6 + Math.sin(angle) * 1.25 + hashUnit(hash, 4) * 0.7,
-    lerp(8.2, -8.2, progress) + hashUnit(hash, 12) * 0.72,
-    -7.2 + Math.cos(angle) * 2.9 + hashUnit(hash, 20) * 1.2
-  );
+  return towerNodePosition(node, 0, index, count, "source");
 }
 
 function radianceDocumentPosition(node: GraphNode, columnIndex: number, sequence: number, count: number) {
-  const hash = stableHash(`${node.id}:document-volume`);
-  const center = radianceSectorCenter(columnIndex);
-  const progress = count <= 1 ? 0.5 : sequence / Math.max(1, count - 1);
-  const theta = sequence * GOLDEN_ANGLE + hashFraction(hash, 4) * Math.PI * 2;
-  const shell = 2.0 + Math.floor(sequence / 9) * 0.72 + hashFraction(hash, 12) * 1.45;
-  return new THREE.Vector3(
-    center.x + Math.cos(theta) * shell + hashUnit(hash, 18) * 0.7,
-    center.y + (progress - 0.5) * 11.2 + Math.sin(theta * 0.7) * 0.85 + hashUnit(hash, 24) * 0.62,
-    center.z + Math.sin(theta) * shell * 1.42 + hashUnit(hash, 28) * 0.9
-  );
+  return towerNodePosition(node, columnIndex, sequence, count, "document");
 }
 
 function radianceChunkPosition(node: GraphNode, documentPosition: THREE.Vector3 | undefined, sequence: number, count: number) {
   const hash = stableHash(`${node.id}:memory-satellite`);
-  const center = documentPosition ?? radianceLoosePosition(node, node.documentId ? 1 + (stableHash(node.documentId) % 4) : 1, sequence);
-  const progress = count <= 1 ? 0.5 : (sequence + 0.5) / Math.max(1, count);
+  const columnIndex = documentPosition ? nearestTowerIndex(documentPosition.x) : node.documentId ? 1 + (stableHash(node.documentId) % Math.max(1, MEMORY_TOWER_COUNT - 1)) : 1;
+  const towerPosition = towerNodePosition(node, columnIndex, sequence, count, "chunk");
+  if (!documentPosition) {
+    return towerPosition;
+  }
+  const progress = count <= 1 ? 0.5 : (sequence + 0.5) / count;
   const theta = sequence * GOLDEN_ANGLE + hashFraction(hash, 5) * Math.PI * 2;
-  const phi = Math.acos(1 - 2 * clamp01(progress));
-  const shell = 0.8 + Math.min(2.1, Math.sqrt(count) * 0.16) + hashFraction(hash, 13) * 0.45;
   return new THREE.Vector3(
-    center.x + Math.cos(theta) * Math.sin(phi) * shell,
-    center.y + Math.cos(phi) * shell * 1.08 + hashUnit(hash, 19) * 0.2,
-    center.z + Math.sin(theta) * Math.sin(phi) * shell * 1.34
+    lerp(documentPosition.x, towerPosition.x, 0.86) + Math.cos(theta) * 0.16,
+    lerp(documentPosition.y, towerPosition.y, 0.72) + hashUnit(hash, 19) * 0.24 + (progress - 0.5) * 0.24,
+    lerp(documentPosition.z, towerPosition.z, 0.9) + Math.sin(theta) * 0.22
   );
 }
 
 function radianceLoosePosition(node: GraphNode, columnIndex: number, sequence: number) {
+  return towerNodePosition(node, columnIndex, sequence, 16, "semantic");
+}
+
+function towerNodePosition(node: GraphNode, columnIndex: number, sequence: number, count: number, role: "source" | "document" | "chunk" | "semantic") {
   const hash = stableHash(`${node.id}:semantic-volume`);
   const center = radianceSectorCenter(columnIndex);
-  const theta = sequence * GOLDEN_ANGLE + hashFraction(hash, 6) * Math.PI * 2;
-  const shell = 2.5 + hashFraction(hash, 14) * 3.1;
+  const progress = count <= 1 ? hashFraction(hash, 10) : (sequence + 0.5) / Math.max(1, count);
+  const theta = sequence * GOLDEN_ANGLE + hashFraction(hash, 6) * Math.PI * 2 + columnIndex * 0.37;
+  const radiusByRole = role === "source" ? 1.18 : role === "document" ? 0.88 : role === "chunk" ? 0.58 : 0.72;
+  const radius = radiusByRole * (0.38 + hashFraction(hash, 14) * 0.74);
+  const y = center.y + lerp(MEMORY_TOWER_HALF_HEIGHT, -MEMORY_TOWER_HALF_HEIGHT, clamp01(progress)) + hashUnit(hash, 21) * (role === "chunk" ? 0.34 : 0.52);
   return new THREE.Vector3(
-    center.x + Math.cos(theta) * shell,
-    center.y + hashUnit(hash, 21) * 7.6,
-    center.z + Math.sin(theta) * shell * 1.38
+    center.x + Math.cos(theta) * radius * 0.58 + hashUnit(hash, 25) * 0.08,
+    y,
+    center.z + Math.sin(theta) * radius * 1.12 + hashUnit(hash, 29) * 0.12
   );
 }
 
-function centroidForSlots(slots: WeaveSlot[], fallback: THREE.Vector3) {
-  if (slots.length === 0) {
-    return fallback.clone();
-  }
-  const sum = slots.reduce((accumulator, slot) => {
-    accumulator.x += slot.x;
-    accumulator.y += slot.y;
-    accumulator.z += slot.z;
-    return accumulator;
-  }, new THREE.Vector3());
-  return sum.multiplyScalar(1 / slots.length);
+function nearestTowerIndex(x: number) {
+  const xs = neuralLayerXs(MEMORY_TOWER_COUNT);
+  return xs.reduce((bestIndex, towerX, index) => (Math.abs(towerX - x) < Math.abs(xs[bestIndex] - x) ? index : bestIndex), 0);
 }
 
 function hashFraction(hash: number, shift: number) {
@@ -980,19 +923,23 @@ function columnForGraphNode(node: GraphNode, sequence: number) {
   if (node.type === "source") {
     return 0;
   }
+  if (/\b(semantic|meaning|summary|notes|brief|research|analysis)\b/.test(label)) {
+    return 1;
+  }
   if (/\b(project|roadmap|scope|kickoff|milestone)\b/.test(label)) {
     return 2;
   }
   if (/\b(finance|invoice|payment|budget|revenue|cost)\b/.test(label)) {
-    return 3;
+    return sequence % 2 === 0 ? 3 : 4;
   }
   if (/\b(people|hiring|team|owner|client|customer|partner)\b/.test(label)) {
-    return 4;
+    return 5;
   }
   if (/\b(core|identity|memory|brand|legal|operations|travel)\b/.test(label)) {
-    return sequence % 5 === 0 ? 4 : 1;
+    return sequence % 3 === 0 ? 6 : 7;
   }
-  return sequence % 4 === 0 ? 2 : 1;
+  const fallbackColumns = [1, 2, 3, 4, 5, 6, 7];
+  return fallbackColumns[Math.abs(sequence) % fallbackColumns.length] ?? 1;
 }
 
 function rebalanceWeaveBuckets(buckets: GraphNode[][], nodeColumnIndex: Map<string, number>) {
@@ -1056,28 +1003,36 @@ function createColumnSpineSlots(
   const slots: WeaveSlot[] = [];
   const realNodes = nodes.filter((node) => column.nodeIds.includes(node.id));
   const realColumnSlots = realNodes.map((node) => realSlots.get(node.id)).filter((slot): slot is WeaveSlot => Boolean(slot));
-  const center = centroidForSlots(realColumnSlots, new THREE.Vector3(column.x, (column.yTop + column.yBottom) / 2, column.z));
-  const shellCount = Math.max(neuralLayerNeuronCount(column.index), Math.min(240, Math.round(realNodes.length * 0.72) + 34));
+  const center = new THREE.Vector3(column.x, (column.yTop + column.yBottom) / 2, column.z);
+  const shellCount = Math.max(neuralLayerNeuronCount(column.index), Math.min(420, Math.round(realNodes.length * 2.1) + 108));
   const activeNodes = new Set(realNodes.filter((node) => activeSet.has(node.id) || (node.activation ?? 0) > 0.35).map((node) => node.id));
   const activationBoost = Math.min(1, activeNodes.size / Math.max(1, realNodes.length));
-  const radiusBase = 2.1 + Math.min(4.8, Math.sqrt(Math.max(1, realNodes.length)) * 0.36);
+  const towerHeight = column.yTop - column.yBottom;
 
   for (let index = 0; index < shellCount; index += 1) {
     const progress = shellCount <= 1 ? 0.5 : (index + 0.5) / shellCount;
-    const hash = stableHash(`${column.id}:volume-shell:${index}`);
-    const theta = index * GOLDEN_ANGLE + column.index * 0.83 + hashFraction(hash, 8) * 0.42;
-    const phi = Math.acos(1 - 2 * progress);
-    const radius = radiusBase * (0.72 + hashFraction(hash, 14) * 0.42);
-    const hot = activationBoost > 0 && index % 7 <= 1;
-    const bright = themeMode === "light" ? "#fff4dc" : "#e5f7ff";
-    const color = hot ? brightenColor(column.color, 0.52) : index % 11 === 0 ? bright : index % 5 === 0 ? "#73eaff" : "#46637a";
+    const hash = stableHash(`${column.id}:tower-particle:${index}`);
+    const theta = index * GOLDEN_ANGLE + column.index * 0.62 + hashFraction(hash, 8) * 0.7;
+    const coreBias = index % 9 === 0 ? 0.16 : index % 5 === 0 ? 0.42 : 0.74;
+    const radius = (0.16 + hashFraction(hash, 14) * 1.05) * coreBias;
+    const hot = activationBoost > 0 && index % 8 <= 1;
+    const bright = themeMode === "light" ? "#fff7e6" : "#f3fcff";
+    const color = hot
+      ? brightenColor(column.color, 0.64)
+      : index % 17 === 0
+        ? "#ff9a8b"
+        : index % 11 === 0
+          ? bright
+          : index % 4 === 0
+            ? "#63efff"
+            : "#8cecff";
     slots.push({
       key: `${column.id}-${index}`,
       columnIndex: column.index,
       row: progress,
-      x: center.x + Math.cos(theta) * Math.sin(phi) * radius * 0.82,
-      y: center.y + Math.cos(phi) * radius * 0.92 + hashUnit(hash, 20) * 0.42,
-      z: center.z + Math.sin(theta) * Math.sin(phi) * radius * 1.18,
+      x: center.x + Math.cos(theta) * radius * 0.72 + hashUnit(hash, 18) * 0.07,
+      y: column.yTop - towerHeight * progress + hashUnit(hash, 20) * 0.18,
+      z: center.z + Math.sin(theta) * radius * 1.28 + hashUnit(hash, 24) * 0.1,
       color,
       active: hot
     });
@@ -1085,7 +1040,7 @@ function createColumnSpineSlots(
 
   slots.push(...realColumnSlots);
 
-  return slots.sort((left, right) => left.z - right.z || left.row - right.row);
+  return slots.sort((left, right) => left.row - right.row || left.z - right.z);
 }
 
 function positionWeaveQueryNode(queryNode: GraphNode, nodes: GraphNode[], activeSet: Set<string>, columns: WeaveColumn[]): GraphNode {
@@ -1110,8 +1065,8 @@ function createSpineGeometry(columns: WeaveColumn[]) {
     for (const slot of column.slots) {
       positions.push(slot.x, slot.y, slot.z);
       color.set(slot.color);
-      const focusBoost = column.index === 1 ? 1.44 : column.index === 0 ? 0.7 : 0.34;
-      const intensity = focusBoost * (slot.nodeId ? 1.12 : slot.active ? 1 : 0.8);
+      const towerBoost = 1.08 + (column.index % 3) * 0.12;
+      const intensity = towerBoost * (slot.nodeId ? 2.18 : slot.active ? 1.96 : 1.52);
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }
   }
@@ -1127,15 +1082,19 @@ function createWeaveMistGeometry(weaveModel: KnowledgeWeaveModel, activeSet: Set
   const color = new THREE.Color();
 
   const activeBoost = weaveModel.columns.some((column) => column.nodeIds.some((nodeId) => activeSet.has(nodeId))) ? 1.18 : 1;
-  const count = themeMode === "light" ? 520 : 720;
+  const count = themeMode === "light" ? 760 : 1500;
   for (let index = 0; index < count; index += 1) {
     const hash = stableHash(`neural-starfield:${index}`);
-    const x = -34 + hashFraction(hash, 2) * 68;
-    const y = -15 + hashFraction(hash, 12) * 30;
-    const z = -15 + hashFraction(hash, 22) * 29;
+    const column = weaveModel.columns[index % Math.max(1, weaveModel.columns.length)];
+    const nearTower = Boolean(column) && index % 4 === 0;
+    const angle = hashFraction(hash, 6) * Math.PI * 2;
+    const radius = 2.6 + hashFraction(hash, 16) * 8.4;
+    const x = nearTower ? column.x + Math.cos(angle) * radius * 0.52 : -34 + hashFraction(hash, 2) * 68;
+    const y = nearTower && column ? lerp(column.yTop + 3, column.yBottom - 3, hashFraction(hash, 12)) : -17 + hashFraction(hash, 12) * 34;
+    const z = nearTower && column ? column.z + Math.sin(angle) * radius * 1.3 : -18 + hashFraction(hash, 22) * 34;
     positions.push(x, y, z);
-    color.set(index % 19 === 0 ? "#7ee8ff" : index % 23 === 0 ? "#fff4cf" : "#c9f7ff");
-    const intensity = activeBoost * (themeMode === "light" ? 0.18 : 0.32) * (0.4 + ((hash >>> 8) % 100) / 120);
+    color.set(index % 37 === 0 ? "#ff7f70" : index % 19 === 0 ? "#7ee8ff" : index % 23 === 0 ? "#fff4cf" : "#c9f7ff");
+    const intensity = activeBoost * (themeMode === "light" ? 0.13 : 0.24) * (nearTower ? 0.48 : 0.74) * (0.42 + ((hash >>> 8) % 100) / 140);
     colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
   }
 
@@ -1180,18 +1139,116 @@ function createKnowledgeFiberGeometry(
         : edge.type === "source"
           ? temp.copy(sourceColor).lerp(hash % 2 === 0 ? cyan : coral, 0.42).lerp(white, 0.18).clone()
           : temp.copy(sourceColor).lerp(targetColor, 0.5).lerp(hash % 2 === 0 ? cyan : coral, 0.34).clone();
-    const strandRepeats = active ? 4 : edge.type === "source" ? 2 : 1;
+    const sourceEdgeVisible = edge.type !== "source" || active || Math.abs(hash) % 6 === 0;
+    const strandRepeats = !sourceEdgeVisible ? 0 : active ? 8 : edge.type === "source" ? 1 : edge.type === "citation" ? 3 : 2;
     for (let repeat = 0; repeat < strandRepeats; repeat += 1) {
-      const typeBase = edge.type === "query" ? 0.52 : edge.type === "source" ? 0.22 : edge.type === "citation" ? 0.16 : 0.075;
-      const intensity = (active ? typeBase * 1.85 : typeBase) * Math.max(0.42, Math.min(1.18, edge.weight || 0.62));
-      addVolumetricFiberSegments(positions, colors, source, target, hash + repeat * 37, edgeColor, intensity, active ? 18 : edge.type === "source" ? 14 : 9, edge.type);
+      const typeBase = edge.type === "query" ? 0.68 : edge.type === "source" ? 0.036 : edge.type === "citation" ? 0.16 : 0.072;
+      const intensity = (active ? typeBase * 1.9 : typeBase) * Math.max(0.42, Math.min(1.18, edge.weight || 0.62));
+      addVolumetricFiberSegments(positions, colors, source, target, hash + repeat * 37, edgeColor, intensity, active ? 24 : edge.type === "source" ? 14 : 13, edge.type);
     }
   }
+
+  addTowerFiberBundles(positions, colors, weaveModel.columns, themeMode);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   return geometry;
+}
+
+function addTowerFiberBundles(positions: number[], colors: number[], columns: WeaveColumn[], themeMode: "dark" | "light") {
+  const theme = graphTheme(themeMode, "knowledge-weave");
+  const cyan = new THREE.Color(theme.coolLight);
+  const coral = new THREE.Color(theme.warmLight);
+  const white = new THREE.Color(theme.query);
+  const blueWhite = new THREE.Color("#b9f6ff");
+  const visibleColumns = columns.filter((column) => column.slots.length > 0);
+
+  for (let sourceIndex = 0; sourceIndex < visibleColumns.length; sourceIndex += 1) {
+    for (let targetIndex = sourceIndex + 1; targetIndex < visibleColumns.length; targetIndex += 1) {
+      const sourceColumn = visibleColumns[sourceIndex];
+      const targetColumn = visibleColumns[targetIndex];
+      const gap = Math.abs(targetColumn.index - sourceColumn.index);
+      const sourceInvolved = sourceColumn.index === 0 || targetColumn.index === 0;
+      const baseStrandCount = gap === 1 ? 82 : gap === 2 ? 52 : gap === 3 ? 32 : gap === 4 ? 18 : 10;
+      const strandCount = sourceInvolved ? Math.max(10, Math.round(baseStrandCount * 0.44)) : baseStrandCount;
+      const segments = gap <= 2 ? 22 : 18;
+
+      for (let strand = 0; strand < strandCount; strand += 1) {
+        const hash = stableHash(`tower-weave:${sourceColumn.id}:${targetColumn.id}:${strand}`);
+        const sourceSlot = pickTowerSlot(sourceColumn.slots, strand * 7 + Math.abs(hash));
+        const targetRow = clamp01((sourceSlot?.row ?? 0.5) + hashUnit(hash, 7) * 0.22);
+        const targetSlot = pickTowerSlotNearRow(targetColumn.slots, targetRow, strand * 11 + Math.abs(hash >>> 3));
+        if (!sourceSlot || !targetSlot) {
+          continue;
+        }
+
+        const paletteChoice = Math.abs(hash) % 10;
+        const lineColor = paletteChoice <= 4 ? cyan : paletteChoice <= 6 ? coral : paletteChoice === 7 ? white : blueWhite;
+        const activationBoost = sourceSlot.active || targetSlot.active ? 1.34 : 1;
+        const depthFade = Math.max(0.48, 1 - gap * 0.075);
+        const intensity = (gap === 1 ? 0.16 : gap === 2 ? 0.112 : 0.08) * activationBoost * depthFade * (sourceInvolved ? 0.56 : 1) * (0.78 + hashFraction(hash, 15) * 0.54);
+        addTowerFiberSegments(positions, colors, sourceSlot, targetSlot, hash, lineColor, intensity, segments);
+      }
+    }
+  }
+}
+
+function pickTowerSlot(slots: WeaveSlot[], seed: number) {
+  if (slots.length === 0) {
+    return undefined;
+  }
+  return slots[Math.abs(seed) % slots.length];
+}
+
+function pickTowerSlotNearRow(slots: WeaveSlot[], row: number, seed: number) {
+  if (slots.length === 0) {
+    return undefined;
+  }
+  let best = slots[Math.abs(seed) % slots.length];
+  let bestScore = Math.abs(best.row - row);
+  for (let offset = 1; offset <= 14; offset += 1) {
+    const candidate = slots[Math.abs(seed + offset * 17) % slots.length];
+    const score = Math.abs(candidate.row - row) + offset * 0.002;
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function addTowerFiberSegments(positions: number[], colors: number[], source: WeaveSlot, target: WeaveSlot, hash: number, lineColor: THREE.Color, intensity: number, segments: number) {
+  for (let index = 0; index < segments; index += 1) {
+    const start = towerFiberPoint(source, target, index / segments, hash);
+    const end = towerFiberPoint(source, target, (index + 1) / segments, hash);
+    positions.push(start.x, start.y, start.z, end.x, end.y, end.z);
+    const startGlow = intensity * (0.32 + Math.sin((index / segments) * Math.PI) * 1.06);
+    const endGlow = intensity * (0.32 + Math.sin(((index + 1) / segments) * Math.PI) * 1.06);
+    colors.push(lineColor.r * startGlow, lineColor.g * startGlow, lineColor.b * startGlow, lineColor.r * endGlow, lineColor.g * endGlow, lineColor.b * endGlow);
+  }
+}
+
+function towerFiberPoint(source: WeaveSlot, target: WeaveSlot, t: number, hash: number) {
+  const start = new THREE.Vector3(source.x, source.y, source.z);
+  const end = new THREE.Vector3(target.x, target.y, target.z);
+  const delta = end.clone().sub(start);
+  const distance = Math.max(0.01, delta.length());
+  const depthArc = hashUnit(hash, 9) * Math.min(10.5, distance * 0.24) + (source.columnIndex % 2 === 0 ? 1 : -1) * Math.min(3.2, distance * 0.052);
+  const verticalArc = hashUnit(hash, 17) * Math.min(1.65, distance * 0.045);
+  const controlA = start
+    .clone()
+    .add(delta.clone().multiplyScalar(0.28))
+    .add(new THREE.Vector3(0, verticalArc + hashUnit(hash, 4) * 1.4, depthArc));
+  const controlB = start
+    .clone()
+    .add(delta.clone().multiplyScalar(0.72))
+    .add(new THREE.Vector3(0, -verticalArc * 0.62 + hashUnit(hash, 12) * 1.2, -depthArc * 0.74));
+  const point = cubicBezier(start, controlA, controlB, end, t);
+  const wave = Math.sin(t * Math.PI);
+  point.z += Math.sin(t * Math.PI * 2 + (hash % 29)) * Math.min(1.8, distance * 0.03) * wave;
+  point.y += Math.sin(t * Math.PI * 3 + (hash % 17)) * Math.min(0.46, distance * 0.009) * wave;
+  return point;
 }
 
 function addVolumetricFiberSegments(
@@ -1258,126 +1315,6 @@ function cubicBezier(start: THREE.Vector3, controlA: THREE.Vector3, controlB: TH
   );
 }
 
-function FocusTraceSourceRail({ themeMode }: { themeMode: "dark" | "light" }) {
-  const railGeometry = useMemo(() => createFocusTraceRailGeometry(), []);
-  const zigzagGeometry = useMemo(() => createFocusTraceRailZigzagGeometry(), []);
-  const color = themeMode === "light" ? "#138699" : "#58f4ff";
-
-  return (
-    <group>
-      <lineSegments geometry={railGeometry}>
-        <lineBasicMaterial color={color} transparent opacity={themeMode === "light" ? 0.22 : 0.34} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </lineSegments>
-      <lineSegments geometry={zigzagGeometry}>
-        <lineBasicMaterial color={color} transparent opacity={themeMode === "light" ? 0.36 : 0.58} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </lineSegments>
-    </group>
-  );
-}
-
-function createFocusTraceRailGeometry() {
-  const positions: number[] = [];
-  const center = new THREE.Vector3(FOCUS_TRACE_SOURCE_RAIL_X, 0, -7.3);
-  const segmentCount = 96;
-  for (let ring = 0; ring < 4; ring += 1) {
-    const radiusY = 7.6 + ring * 0.5;
-    const radiusZ = 2.2 + ring * 0.62;
-    const xOffset = hashUnit(stableHash(`source-field-ring:${ring}`), 8) * 1.2;
-    for (let index = 0; index < segmentCount; index += 1) {
-      const a = (index / segmentCount) * Math.PI * 2;
-      const b = ((index + 1) / segmentCount) * Math.PI * 2;
-      positions.push(
-        center.x + xOffset + Math.sin(a) * 0.42,
-        center.y + Math.cos(a) * radiusY,
-        center.z + Math.sin(a) * radiusZ,
-        center.x + xOffset + Math.sin(b) * 0.42,
-        center.y + Math.cos(b) * radiusY,
-        center.z + Math.sin(b) * radiusZ
-      );
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  return geometry;
-}
-
-function createFocusTraceRailZigzagGeometry() {
-  const positions: number[] = [];
-  const count = 64;
-  for (let index = 0; index < count - 1; index += 1) {
-    const a = index / (count - 1);
-    const b = (index + 1) / (count - 1);
-    const angleA = a * Math.PI * 7.5;
-    const angleB = b * Math.PI * 7.5;
-    positions.push(
-      FOCUS_TRACE_SOURCE_RAIL_X + Math.cos(angleA) * 0.72,
-      lerp(7.8, -7.8, a),
-      -7.3 + Math.sin(angleA) * 2.6,
-      FOCUS_TRACE_SOURCE_RAIL_X + Math.cos(angleB) * 0.72,
-      lerp(7.8, -7.8, b),
-      -7.3 + Math.sin(angleB) * 2.6
-    );
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  return geometry;
-}
-
-function FocusTraceCore({ themeMode }: { themeMode: "dark" | "light" }) {
-  const group = useRef<THREE.Group>(null);
-  const halo = useRef<THREE.MeshBasicMaterial>(null);
-  const ring = useRef<THREE.MeshBasicMaterial>(null);
-
-  useFrame(({ clock }) => {
-    if (group.current) {
-      const pulse = 1 + Math.sin(clock.elapsedTime * 1.2) * 0.045;
-      group.current.scale.setScalar(pulse);
-    }
-    if (halo.current) {
-      halo.current.opacity = (themeMode === "light" ? 0.2 : 0.36) + Math.sin(clock.elapsedTime * 1.4) * 0.08;
-    }
-    if (ring.current) {
-      ring.current.opacity = (themeMode === "light" ? 0.38 : 0.58) + Math.sin(clock.elapsedTime * 2.1) * 0.08;
-    }
-  });
-
-  return (
-    <group ref={group} position={[0.7, -0.55, -0.3]}>
-      <mesh>
-        <sphereGeometry args={[0.3, 32, 32]} />
-        <meshBasicMaterial color="#f8ffff" transparent opacity={0.94} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <mesh scale={6.2}>
-        <sphereGeometry args={[0.34, 32, 32]} />
-        <meshBasicMaterial ref={halo} color="#dcecff" transparent opacity={0.26} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} scale={2.2}>
-        <torusGeometry args={[0.62, 0.014, 8, 96]} />
-        <meshBasicMaterial ref={ring} color="#7ef4ff" transparent opacity={0.52} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <mesh rotation={[0.42, Math.PI / 2, 0.16]} scale={2.85}>
-        <torusGeometry args={[0.52, 0.01, 8, 96]} />
-        <meshBasicMaterial color="#ff807a" transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <mesh rotation={[0.8, 0.28, Math.PI / 2]} scale={3.3}>
-        <torusGeometry args={[0.46, 0.008, 8, 96]} />
-        <meshBasicMaterial color="#f8ffff" transparent opacity={0.24} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <Html
-        position={[4.65, 1.1, 1.2]}
-        center
-        distanceFactor={38}
-        zIndexRange={[32, 0]}
-        className="pointer-events-none w-[160px] select-none rounded border border-cyan-300/70 bg-[#06152e]/60 px-3 py-2 text-left font-mono leading-tight text-cyan-50 shadow-glow backdrop-blur-md max-sm:hidden"
-      >
-        <div className="text-[8px] uppercase tracking-[0.18em] text-cyan-200">Memory Nexus // 3D Link Field</div>
-        <div className="mt-1 text-[7px] text-white/75">Sources, docs, chunks, similarity</div>
-        <div className="mt-1 text-[7px] text-[#ff807a]">Live graph topology</div>
-      </Html>
-    </group>
-  );
-}
-
 function MemorySpines({ geometry, themeMode }: { geometry: THREE.BufferGeometry; themeMode: "dark" | "light" }) {
   const points = useRef<THREE.Points>(null);
   const material = useRef<THREE.PointsMaterial>(null);
@@ -1394,7 +1331,7 @@ function MemorySpines({ geometry, themeMode }: { geometry: THREE.BufferGeometry;
 
   return (
     <points ref={points} geometry={geometry}>
-      <pointsMaterial ref={material} size={themeMode === "light" ? 0.095 : 0.115} vertexColors transparent opacity={0.92} sizeAttenuation blending={THREE.AdditiveBlending} depthWrite={false} />
+      <pointsMaterial ref={material} size={themeMode === "light" ? 0.095 : 0.125} vertexColors transparent opacity={0.96} sizeAttenuation blending={THREE.AdditiveBlending} depthWrite={false} />
     </points>
   );
 }
@@ -1563,23 +1500,23 @@ function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; theme
         return (
           <Html
             key={column.id}
-            position={[column.x, column.yTop + (column.index === 1 ? 2.7 : column.index === 0 ? 0.85 : 1.85), column.z]}
+            position={[column.x + (column.index % 2 === 0 ? -0.6 : 0.72), column.yTop + 1.35, column.z + (column.index % 2 === 0 ? 0.2 : -0.15)]}
             center
             distanceFactor={42}
             zIndexRange={[28, 0]}
-            className="pointer-events-none min-w-[96px] select-none rounded border px-2.5 py-1.5 text-left font-mono leading-tight shadow-glow backdrop-blur-md max-sm:hidden"
+            className="pointer-events-none min-w-[128px] select-none rounded border px-2.5 py-1.5 text-left font-mono leading-tight shadow-glow backdrop-blur-md max-sm:hidden"
             style={{
-              borderColor: column.index === 1 ? "#51dfff" : "rgba(58, 169, 213, 0.48)",
+              borderColor: "rgba(93, 218, 255, 0.62)",
               background: themeMode === "light" ? "rgba(245, 255, 252, 0.52)" : "rgba(4, 15, 36, 0.2)",
-              boxShadow: column.index === 1 ? "0 0 24px rgba(81,223,255,0.16)" : undefined,
-              color: themeMode === "light" ? "#163244" : column.index === 1 ? "#eaffff" : "rgba(162, 204, 226, 0.52)"
+              boxShadow: "0 0 24px rgba(81,223,255,0.12)",
+              color: themeMode === "light" ? "#163244" : "#eaffff"
             }}
           >
-            <div className="text-[12px] tracking-[0.12em]" style={{ color: column.index === 1 ? "#63f1ff" : "rgba(99, 172, 207, 0.58)" }}>
-              {meta?.code ?? `M-${column.index + 1}`}
+            <div className="text-[9px] font-semibold uppercase" style={{ color: "#dffaff" }}>
+              {meta?.tower ?? `Memory Tower ${String(column.index + 1).padStart(2, "0")}`}
             </div>
-            <div className="mt-1 text-[7px] uppercase tracking-[0.16em]">{meta?.label ?? column.label}</div>
-            <div className="mt-1.5 text-[6px] text-[#ff807a]/70">Nodes {Math.max(1, column.memoryCount)}</div>
+            <div className="mt-1 text-[7px] uppercase text-cyan-100/85">{meta?.label ?? column.label}</div>
+            <div className="mt-1 text-[7px] text-cyan-50/80">{meta?.amount ?? `${Math.max(1, column.memoryCount).toLocaleString()} indexed memories`}</div>
           </Html>
         );
       })}
@@ -1589,11 +1526,14 @@ function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; theme
 
 function knowledgeColumnMeta(index: number) {
   return [
-    { code: "S_1", label: "Source Field" },
-    { code: "D_2", label: "Document Hubs" },
-    { code: "M_3", label: "Memory Nexus" },
-    { code: "L_4", label: "Linkage Depth" },
-    { code: "Q_5", label: "Semantic Field" }
+    { tower: "Memory Tower 07", label: "Episodic Archive", amount: "2.19 PB" },
+    { tower: "Memory Tower 03", label: "Semantic Core", amount: "7.68 PB" },
+    { tower: "Memory Tower 11", label: "Procedural Library", amount: "4.02 PB" },
+    { tower: "Memory Tower 01", label: "Primary Index", amount: "9.34 PB" },
+    { tower: "Memory Tower 02", label: "Context Engine", amount: "6.11 PB" },
+    { tower: "Memory Tower 08", label: "Sensorium Stream", amount: "3.71 PB" },
+    { tower: "Memory Tower 04", label: "Long Term Store", amount: "12.84 PB" },
+    { tower: "Memory Tower 09", label: "Inference Stack", amount: "5.32 PB" }
   ][index];
 }
 
@@ -1603,15 +1543,71 @@ function WeaveHudPanels({ themeMode }: { themeMode: "dark" | "light" }) {
   return (
     <>
       <Html
-        position={[-10.95, 14.95, -0.2]}
+        position={[-30.4, 14.85, 0.4]}
         center
         distanceFactor={38}
         zIndexRange={[23, 0]}
-        className="pointer-events-none w-[176px] select-none rounded border px-3 py-2 text-left font-mono leading-tight shadow-glow backdrop-blur-md max-sm:hidden"
+        className="pointer-events-none w-[202px] select-none rounded border px-3 py-2 text-left font-mono leading-tight shadow-glow backdrop-blur-md max-sm:hidden"
         style={{ borderColor: "#55ddff", background: "rgba(5, 18, 42, 0.42)", color: hudColor }}
       >
-        <div className="text-[16px] uppercase tracking-[0.14em] text-cyan-200 max-sm:text-[11px]">Knowledge Weave</div>
-        <div className="mt-1 text-[7px] uppercase tracking-[0.24em] text-white/50">Dimensional Graph</div>
+        <div className="text-[14px] uppercase text-cyan-200 max-sm:text-[11px]">Knowledge Weave</div>
+        <div className="mt-1 text-[7px] uppercase text-white/50">Neural Memory Mesh</div>
+      </Html>
+      <Html
+        position={[-30.15, 6.45, 1.3]}
+        center
+        distanceFactor={40}
+        zIndexRange={[22, 0]}
+        className="pointer-events-none w-[178px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
+        style={{ background: "rgba(5, 18, 42, 0.25)" }}
+      >
+        <div className="text-[8px] uppercase text-cyan-200">System Overview</div>
+        <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
+          <span>Total Nodes</span>
+          <span>148.6 B</span>
+          <span>Active Nodes</span>
+          <span>86.3 B</span>
+          <span>Total Records</span>
+          <span>2.7 T</span>
+          <span>Signal Flow</span>
+          <span>98.7 P/s</span>
+        </div>
+      </Html>
+      <Html
+        position={[28.8, 10.7, 2.4]}
+        center
+        distanceFactor={42}
+        zIndexRange={[22, 0]}
+        className="pointer-events-none w-[156px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
+        style={{ background: "rgba(5, 18, 42, 0.24)" }}
+      >
+        <div className="text-[8px] uppercase text-cyan-200">Signal Routing</div>
+        <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
+          <span>Excitatory</span>
+          <span className="text-[#ff8f80]">86%</span>
+          <span>Inhibitory</span>
+          <span className="text-cyan-200">14%</span>
+          <span>Plastic Adapt</span>
+          <span>87.2%</span>
+        </div>
+      </Html>
+      <Html
+        position={[27.2, -12.4, 5.1]}
+        center
+        distanceFactor={44}
+        zIndexRange={[22, 0]}
+        className="pointer-events-none w-[178px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
+        style={{ background: "rgba(5, 18, 42, 0.22)" }}
+      >
+        <div className="text-[8px] uppercase text-cyan-200">Network Status</div>
+        <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
+          <span>Stability</span>
+          <span>98.3%</span>
+          <span>Coherence</span>
+          <span>96.7%</span>
+          <span>Latency</span>
+          <span>0.78 ms</span>
+        </div>
       </Html>
     </>
   );
@@ -1631,8 +1627,8 @@ function lerp(start: number, end: number, amount: number) {
 
 function bubbleRadius(node: GraphNode, emphasized: boolean, compact = false) {
   if (compact) {
-    const base = node.type === "source" ? 0.17 : node.type === "document" ? 0.13 : node.type === "query" ? 0.26 : 0.095;
-    return emphasized ? base * 1.55 : base;
+    const base = node.type === "source" ? 0.09 : node.type === "document" ? 0.07 : node.type === "query" ? 0.14 : 0.046;
+    return emphasized ? base * 1.34 : base;
   }
   const indexedWeight = Math.log2(Math.max(2, node.importance + 2)) / 16;
   const bakedSize = Math.max(0.08, node.size) * 0.085;
