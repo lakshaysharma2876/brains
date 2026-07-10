@@ -36,6 +36,19 @@ BRAINHQ_STORAGE_FILE_SIZE_LIMIT_BYTES=10737418240
 
 The app creates or updates the private bucket on demand. The default object limit is 10 GB per file. Keep this value aligned with the storage provider's current limits and the plan you sell to the client.
 
+## S3 Setup For Non-Tong Clients
+
+Non-Tong client uploads now default to S3 while Tong keeps using the existing Supabase storage path. Configure only these required env vars:
+
+```bash
+AWS_REGION=us-east-1
+AWS_S3_BUCKET=brainhq-client-files
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+```
+
+If you need a different AWS account or bucket policy, keep those values in the AWS account configuration rather than adding app-specific storage env vars.
+
 ## Scaling Beyond Supabase
 
 For TB-scale archives, keep the upload API shape and swap the backend storage adapter when needed:
