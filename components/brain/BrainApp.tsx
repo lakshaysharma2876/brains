@@ -32,10 +32,16 @@ import type { ActivatedGraph, SemanticGraph } from "@/lib/core/types";
 import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types";
 import {ApiKeyModal} from "./ApiKeyModal";
 import { NeuralGraphModal } from "./NeuralGraphModal";
+import { useKnowledgeGraphStore } from "@/lib/client/knowledge-graph-store";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
   ssr: false,
   loading: () => <div className="flex h-full items-center justify-center text-sm text-muted">Initializing graph renderer...</div>
+});
+
+const KnowledgeGraphScene = dynamic(() => import("./KnowledgeGraphScene").then((module) => module.KnowledgeGraphScene), {
+  ssr: false,
+  loading: () => <div className="flex h-full items-center justify-center text-sm text-muted">Initializing knowledge graph renderer...</div>
 });
 
 const CHAT_MODELS: ChatModel[] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
@@ -59,9 +65,11 @@ type SimulationThemeId =
   | "london-bloom"
   | "data-cathedral"
   | "soft-boundary"
-  | "knowledge-weave";
+  | "knowledge-weave"
+  | "knowledge-graph-workflow";
 
 const SIMULATION_THEMES: Array<{ id: SimulationThemeId; label: string }> = [
+  { id: "knowledge-graph-workflow", label: "Knowledge Graph" },
   { id: "knowledge-weave", label: "Knowledge Weave" },
   { id: "fluid-light", label: "Fluid Web" },
   { id: "crimson-synapse", label: "Crimson Synapse" },
@@ -320,6 +328,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           question,
           model: selectedModel,
           sessionId: chatSessionId,
+          simulationTheme: simulationTheme,
           history: messages.slice(-40).map((message) => ({
             role: message.role,
             content: message.content
@@ -336,6 +345,11 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       if (clientMode) {
         void loadChatSessions();
       }
+      
+      if (simulationTheme === "knowledge-graph-workflow" && json.knowledgeGraph) {
+        useKnowledgeGraphStore.getState().setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
+      }
+
       setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
       setState((current) => (current ? { ...current, graph: json.graph } : current));
       setMessages((current) => [
@@ -606,16 +620,23 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
                 </div>
               </div>
             ) : null}
-            <BrainGraph
-              graph={visibleGraph}
-              activeNodeIds={visibleActiveNodeIds}
-              selectedNodeId={selectedNodeId}
-              processing={queryPending}
-              themeMode={themeMode}
-              simulationTheme={simulationTheme}
-              clusterColors={clusterColors}
-              onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
-            />
+            {simulationTheme === "knowledge-graph-workflow" ? (
+              <KnowledgeGraphScene 
+                processing={queryPending}
+                themeMode={themeMode}
+              />
+            ) : (
+              <BrainGraph
+                graph={visibleGraph}
+                activeNodeIds={visibleActiveNodeIds}
+                selectedNodeId={selectedNodeId}
+                processing={queryPending}
+                themeMode={themeMode}
+                simulationTheme={simulationTheme}
+                clusterColors={clusterColors}
+                onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
+              />
+            )}
             {viewMode !== "graph" ? <InsightPanel mode={viewMode} state={state} latestCost={latestCost} /> : null}
           </section>
         ) : null}
@@ -1032,7 +1053,8 @@ const SIMULATION_CLUSTER_COLORS: Record<SimulationThemeId, readonly string[]> = 
   "london-bloom": ["#8ad7e8", "#f7d9c8", "#b9efe2", "#c7d9ff", "#f9f1da", "#9cc9d6", "#d7f7e8", "#f4c7d8", "#95bdec", "#fff7e6"],
   "data-cathedral": ["#00a9ff", "#f5c84b", "#ff2a3c", "#1bcf72", "#ffffff", "#2b6cff", "#f47820", "#20e7ff", "#b8c2d6", "#e82878"],
   "soft-boundary": ["#ff584c", "#1f8fff", "#159447", "#f2c400", "#ff8bc4", "#35b9ff", "#2da95f", "#ff6b5f", "#62aaff", "#f1a900"],
-  "knowledge-weave": ["#f1d8b8", "#70ffd3", "#ff7e69", "#fff7e6", "#42d6ff", "#ffb069", "#6ce58d", "#ff5f8f", "#b3e8ff", "#d7f2cf"]
+  "knowledge-weave": ["#f1d8b8", "#70ffd3", "#ff7e69", "#fff7e6", "#42d6ff", "#ffb069", "#6ce58d", "#ff5f8f", "#b3e8ff", "#d7f2cf"],
+  "knowledge-graph-workflow": ["#1f8f86", "#ca7a2a", "#5370c6", "#d2a83e", "#7b9650", "#c54f33", "#7d6ca8", "#5f7782", "#a05d8a", "#3e8cbd"]
 } as const;
 
 function createClusterColorMap(clusters: BrainState["graph"]["clusters"], simulationTheme: SimulationThemeId): Record<string, string> {

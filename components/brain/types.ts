@@ -9,6 +9,7 @@ import type {
   StyleProfile,
   TrainingExample
 } from "@/lib/core/types";
+import type { KGNode, KGEdge } from "@/lib/client/knowledge-graph-store";
 
 export interface BrainState {
   graph: SemanticGraph | ActivatedGraph;
@@ -60,6 +61,7 @@ export interface QueryResponse {
   graph: ActivatedGraph;
   cost: CostEstimate;
   sessionId?: string;
+  knowledgeGraph?: { nodes: KGNode[]; edges: KGEdge[] };
 }
 
 export interface NodeDetail {
