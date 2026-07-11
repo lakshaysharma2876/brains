@@ -2,10 +2,11 @@
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { stableHash } from "@/lib/core/embedding";
 import type { ActivatedGraph, GraphNode, SemanticGraph } from "@/lib/core/types";
+import { buildRetrievalFocus, selectRenderableNodes } from "./graph-visualization";
 
 type SimulationThemeId =
   | "fluid-light"
@@ -36,41 +37,96 @@ interface BrainGraphProps {
 
 export function BrainGraph(props: BrainGraphProps) {
   patchWebglPrecisionFormat();
+  const [focusResults, setFocusResults] = useState(true);
+  const activeQueryKey = props.activeNodeIds.join("|");
+
+  useEffect(() => {
+    if (props.processing || props.activeNodeIds.length > 0) {
+      setFocusResults(true);
+    }
+  }, [activeQueryKey, props.activeNodeIds.length, props.processing]);
+
   const graph = props.graph;
   if (!graph) {
     return <div className="flex h-full items-center justify-center text-sm text-muted">Loading semantic graph...</div>;
   }
   const theme = graphTheme(props.themeMode, props.simulationTheme);
   const knowledgeWeave = props.simulationTheme === "knowledge-weave";
+  const hasQueryResults = props.activeNodeIds.length > 0;
+  const showQueryStatus = Boolean(props.processing || hasQueryResults);
 
   return (
-    <Canvas
-      className="h-full w-full"
-      camera={{ position: knowledgeWeave ? [0.6, 6.6, 64] : [0, 24, 62], fov: knowledgeWeave ? 42 : 50, near: 0.1, far: 220 }}
-      dpr={[1, 1.6]}
-      gl={{ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true }}
-    >
-      <color attach="background" args={[theme.background]} />
-      <fog attach="fog" args={[theme.fog, knowledgeWeave ? 34 : 38, knowledgeWeave ? 126 : 92]} />
-      <ambientLight intensity={knowledgeWeave ? (props.themeMode === "light" ? 1.05 : 0.58) : props.themeMode === "light" ? 1.25 : 0.7} />
-      <hemisphereLight color={theme.hemi} groundColor={theme.ground} intensity={knowledgeWeave ? (props.themeMode === "light" ? 0.92 : 0.58) : props.themeMode === "light" ? 1.1 : 0.7} />
-      <pointLight position={[10, 20, 18]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 7 : 13) : props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
-      <pointLight position={[-18, 4, -14]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 6 : 10) : props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
-      {knowledgeWeave ? <pointLight position={[0, 10, 26]} intensity={props.themeMode === "light" ? 5 : 9} color={theme.query} /> : null}
-      <GraphScene {...props} graph={graph} />
-      <OrbitControls
-        enableDamping
-        dampingFactor={0.08}
-        enableRotate
-        autoRotate={knowledgeWeave}
-        autoRotateSpeed={knowledgeWeave ? 0.08 : 0}
-        rotateSpeed={knowledgeWeave ? 0.32 : 0.35}
-        zoomSpeed={0.7}
-        target={knowledgeWeave ? [1.8, 1.0, 0.6] : [0, 0, 0]}
-        minDistance={knowledgeWeave ? 28 : 12}
-        maxDistance={knowledgeWeave ? 82 : 96}
-      />
-    </Canvas>
+    <div className="relative h-full w-full">
+      {showQueryStatus ? (
+        <div className="absolute left-4 top-4 z-30 flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-lg border border-white/10 bg-black/75 p-1.5 text-[11px] text-white shadow-glow backdrop-blur-xl">
+          <div className="px-2" aria-live="polite" role="status">
+            <span className="font-semibold text-bio">
+              {props.processing ? "Searching visual memory…" : `${props.activeNodeIds.length} retrieved memories`}
+            </span>
+            {!props.processing ? <span className="hidden text-white/60 sm:inline"> · source trail highlighted</span> : null}
+          </div>
+          {!props.processing && hasQueryResults ? (
+            <>
+              <button
+                aria-pressed={focusResults}
+                className={[
+                  "rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                  focusResults ? "bg-bio text-black" : "text-white/65 hover:bg-white/10 hover:text-white"
+                ].join(" ")}
+                onClick={() => setFocusResults(true)}
+                type="button"
+              >
+                Focus results
+              </button>
+              <button
+                aria-pressed={!focusResults}
+                className={[
+                  "rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                  focusResults ? "text-white/65 hover:bg-white/10 hover:text-white" : "bg-white/15 text-white"
+                ].join(" ")}
+                onClick={() => setFocusResults(false)}
+                type="button"
+              >
+                Whole brain
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      <Canvas
+        aria-label={
+          props.processing
+            ? "Memory graph searching for relevant sources"
+            : hasQueryResults
+              ? `Memory graph with ${props.activeNodeIds.length} retrieved memories highlighted`
+              : "Interactive memory graph"
+        }
+        className="h-full w-full"
+        camera={{ position: knowledgeWeave ? [0.6, 6.6, 64] : [0, 24, 62], fov: knowledgeWeave ? 42 : 50, near: 0.1, far: 220 }}
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
+      >
+        <color attach="background" args={[theme.background]} />
+        <fog attach="fog" args={[theme.fog, knowledgeWeave ? 34 : 38, knowledgeWeave ? 126 : 92]} />
+        <ambientLight intensity={knowledgeWeave ? (props.themeMode === "light" ? 1.05 : 0.58) : props.themeMode === "light" ? 1.25 : 0.7} />
+        <hemisphereLight color={theme.hemi} groundColor={theme.ground} intensity={knowledgeWeave ? (props.themeMode === "light" ? 0.92 : 0.58) : props.themeMode === "light" ? 1.1 : 0.7} />
+        <pointLight position={[10, 20, 18]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 7 : 13) : props.themeMode === "light" ? 7 : 10} color={theme.warmLight} />
+        <pointLight position={[-18, 4, -14]} intensity={knowledgeWeave ? (props.themeMode === "light" ? 6 : 10) : props.themeMode === "light" ? 5 : 7} color={theme.coolLight} />
+        {knowledgeWeave ? <pointLight position={[0, 10, 26]} intensity={props.themeMode === "light" ? 5 : 9} color={theme.query} /> : null}
+        <GraphScene {...props} focusResults={focusResults} graph={graph} />
+        <OrbitControls
+          enableDamping
+          dampingFactor={0.08}
+          enableRotate
+          autoRotate={false}
+          rotateSpeed={knowledgeWeave ? 0.32 : 0.35}
+          zoomSpeed={0.7}
+          target={knowledgeWeave ? [1.8, 1.0, 0.6] : [0, 0, 0]}
+          minDistance={knowledgeWeave ? 28 : 12}
+          maxDistance={knowledgeWeave ? 82 : 96}
+        />
+      </Canvas>
+    </div>
   );
 }
 
@@ -82,8 +138,9 @@ const GraphScene = memo(function GraphScene({
   themeMode,
   simulationTheme,
   clusterColors,
+  focusResults,
   onSelectNode
-}: BrainGraphProps & { graph: SemanticGraph | ActivatedGraph }) {
+}: BrainGraphProps & { focusResults: boolean; graph: SemanticGraph | ActivatedGraph }) {
   const group = useRef<THREE.Group>(null);
   const theme = useMemo(() => graphTheme(themeMode, simulationTheme), [simulationTheme, themeMode]);
   const knowledgeWeave = simulationTheme === "knowledge-weave";
@@ -93,19 +150,49 @@ const GraphScene = memo(function GraphScene({
     [activeSet, clusterColors, graph, knowledgeWeave, themeMode]
   );
   const renderGraph = weaveModel?.graph ?? graph;
+  const retrievalFocus = useMemo(
+    () => buildRetrievalFocus(renderGraph, activeNodeIds),
+    [activeNodeIds, renderGraph]
+  );
+  const hasQueryFocus = focusResults && activeSet.size > 0;
+  const focusSet = hasQueryFocus ? retrievalFocus.focusNodeIds : activeSet;
+  const renderedNodes = useMemo(
+    () => selectRenderableNodes(renderGraph, focusSet, selectedNodeId, knowledgeWeave ? 520 : 420),
+    [focusSet, knowledgeWeave, renderGraph, selectedNodeId]
+  );
+  const renderedNodeIds = useMemo(
+    () => new Set(renderedNodes.map((node) => node.id)),
+    [renderedNodes]
+  );
+  const visibleClusters = useMemo(
+    () =>
+      hasQueryFocus
+        ? renderGraph.clusters.filter((cluster) => cluster.nodeIds.some((nodeId) => focusSet.has(nodeId)))
+        : renderGraph.clusters,
+    [focusSet, hasQueryFocus, renderGraph.clusters]
+  );
   const particleGeometry = useMemo(
     () =>
       weaveModel
         ? createWeaveMistGeometry(weaveModel, activeSet, themeMode)
-        : createParticleGeometry(renderGraph, activeSet, clusterColors, themeMode, simulationTheme),
-    [activeSet, clusterColors, renderGraph, simulationTheme, themeMode, weaveModel]
+        : createParticleGeometry(renderGraph, activeSet, focusSet, hasQueryFocus, clusterColors, themeMode, simulationTheme),
+    [activeSet, clusterColors, focusSet, hasQueryFocus, renderGraph, simulationTheme, themeMode, weaveModel]
   );
-  const edgeGeometry = useMemo(() => createEdgeGeometry(renderGraph, false), [renderGraph]);
+  const edgeGeometry = useMemo(
+    () => createEdgeGeometry(renderGraph, false, activeSet, hasQueryFocus ? retrievalFocus.focusEdgeIds : undefined, renderedNodeIds),
+    [activeSet, hasQueryFocus, renderGraph, renderedNodeIds, retrievalFocus.focusEdgeIds]
+  );
   const weaveGeometry = useMemo(
-    () => (weaveModel ? createKnowledgeFiberGeometry(weaveModel, activeSet, clusterColors, themeMode) : createWeaveGeometry(renderGraph, activeSet, clusterColors, themeMode, simulationTheme)),
-    [activeSet, clusterColors, renderGraph, simulationTheme, themeMode, weaveModel]
+    () =>
+      weaveModel
+        ? createKnowledgeFiberGeometry(weaveModel, activeSet, clusterColors, themeMode, retrievalFocus.focusEdgeIds, hasQueryFocus)
+        : createWeaveGeometry(renderGraph, activeSet, clusterColors, themeMode, simulationTheme),
+    [activeSet, clusterColors, hasQueryFocus, renderGraph, retrievalFocus.focusEdgeIds, simulationTheme, themeMode, weaveModel]
   );
-  const activeEdgeGeometry = useMemo(() => createEdgeGeometry(renderGraph, true, activeSet), [renderGraph, activeSet]);
+  const activeEdgeGeometry = useMemo(
+    () => createEdgeGeometry(renderGraph, true, activeSet, hasQueryFocus ? retrievalFocus.focusEdgeIds : undefined, renderedNodeIds),
+    [activeSet, hasQueryFocus, renderGraph, renderedNodeIds, retrievalFocus.focusEdgeIds]
+  );
   const activeWaveNodes = useMemo(() => {
     const nodes = renderGraph.nodes
       .filter((node) => activeSet.has(node.id) || (node.activation ?? 0) > 0.67)
@@ -146,32 +233,52 @@ const GraphScene = memo(function GraphScene({
           size={weaveModel ? (themeMode === "light" ? 0.035 : 0.052) : themeMode === "light" ? 0.038 : 0.052}
           vertexColors
           transparent
-          opacity={weaveModel ? (themeMode === "light" ? 0.24 : 0.34) : themeMode === "light" ? 0.58 : 0.78}
+          opacity={
+            hasQueryFocus
+              ? weaveModel
+                ? 0.08
+                : themeMode === "light"
+                  ? 0.24
+                  : 0.3
+              : weaveModel
+                ? themeMode === "light"
+                  ? 0.24
+                  : 0.34
+                : themeMode === "light"
+                  ? 0.58
+                  : 0.78
+          }
           sizeAttenuation
           depthWrite={false}
           blending={weaveModel ? THREE.AdditiveBlending : THREE.NormalBlending}
         />
       </points>
 
-      {weaveModel ? <MemorySpines geometry={weaveModel.spineGeometry} themeMode={themeMode} /> : null}
+      {weaveModel ? <MemorySpines dimmed={hasQueryFocus} geometry={weaveModel.spineGeometry} themeMode={themeMode} /> : null}
 
       {weaveModel ? (
         <lineSegments geometry={weaveGeometry}>
-          <lineBasicMaterial vertexColors transparent opacity={themeMode === "light" ? 0.46 : 0.68} blending={THREE.AdditiveBlending} depthWrite={false} />
+          <lineBasicMaterial
+            vertexColors
+            transparent
+            opacity={hasQueryFocus ? 0.42 : themeMode === "light" ? 0.46 : 0.68}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
         </lineSegments>
       ) : (
         <lineSegments geometry={edgeGeometry}>
-          <lineBasicMaterial color={theme.edge} transparent opacity={themeMode === "light" ? 0.28 : 0.18} />
+          <lineBasicMaterial color={theme.edge} transparent opacity={hasQueryFocus ? (themeMode === "light" ? 0.045 : 0.035) : themeMode === "light" ? 0.2 : 0.11} />
         </lineSegments>
       )}
 
-      {weaveModel ? <SignalPulses weaveModel={weaveModel} activeSet={activeSet} themeMode={themeMode} processing={Boolean(processing)} /> : null}
+      {weaveModel && !hasQueryFocus ? <SignalPulses weaveModel={weaveModel} activeSet={activeSet} themeMode={themeMode} processing={Boolean(processing)} /> : null}
 
       <lineSegments geometry={activeEdgeGeometry}>
         <lineBasicMaterial ref={activeMaterial} color={theme.warmLight} transparent opacity={weaveModel ? 0.36 : 0.62} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
 
-      {!weaveModel && graph.clusters.map((cluster) => (
+      {!weaveModel && !hasQueryFocus && graph.clusters.map((cluster) => (
         <ClusterMembrane key={`membrane-${cluster.id}`} cluster={cluster} color={clusterColors[cluster.id] ?? cluster.color} themeMode={themeMode} />
       ))}
 
@@ -179,12 +286,20 @@ const GraphScene = memo(function GraphScene({
         <SynapticWave key={`wave-${node.id}`} node={node} color={clusterColors[node.clusterId] ?? node.color} index={index} processing={Boolean(processing)} themeMode={themeMode} compact={knowledgeWeave} />
       ))}
 
-      {weaveModel ? <WeaveHudPanels themeMode={themeMode} /> : null}
+      {weaveModel ? (
+        <WeaveHudPanels
+          activeCount={activeSet.size}
+          edgeCount={renderGraph.edges.length}
+          nodeCount={renderGraph.nodes.length}
+          sourceCount={renderGraph.nodes.filter((node) => node.type === "source").length}
+          themeMode={themeMode}
+        />
+      ) : null}
 
       {weaveModel ? (
         <ColumnHudLabels columns={weaveModel.columns} themeMode={themeMode} />
       ) : (
-        graph.clusters.map((cluster) => (
+        visibleClusters.map((cluster) => (
           <Html
             key={cluster.id}
             position={cluster.centroid}
@@ -198,13 +313,15 @@ const GraphScene = memo(function GraphScene({
         ))
       )}
 
-      {renderGraph.nodes.map((node) => (
+      {renderedNodes.map((node) => (
         <NodeSphere
           key={node.id}
           node={node}
           color={clusterColors[node.clusterId] ?? node.color}
           selected={node.id === selectedNodeId}
-          active={activeSet.has(node.id) || Boolean(node.activation)}
+          active={activeSet.has(node.id) || (node.activation ?? 0) >= 0.68}
+          dimmed={hasQueryFocus && !focusSet.has(node.id)}
+          focused={focusSet.has(node.id)}
           processing={processing && activeSet.has(node.id)}
           themeMode={themeMode}
           compact={knowledgeWeave}
@@ -212,9 +329,9 @@ const GraphScene = memo(function GraphScene({
         />
       ))}
       {"queryNode" in renderGraph && renderGraph.queryNode ? (
-        <NodeSphere node={renderGraph.queryNode} color={theme.query} selected={false} active processing={processing} themeMode={themeMode} compact={knowledgeWeave} onSelect={() => undefined} />
+        <NodeSphere node={renderGraph.queryNode} color={theme.query} selected={false} active dimmed={false} focused processing={processing} themeMode={themeMode} compact={knowledgeWeave} onSelect={() => undefined} />
       ) : null}
-      {!knowledgeWeave || selectedNodeId ? <ZoomRevealLabels graph={renderGraph} activeSet={activeSet} selectedNodeId={selectedNodeId} clusterColors={clusterColors} themeMode={themeMode} /> : null}
+      {!knowledgeWeave || selectedNodeId || hasQueryFocus ? <ZoomRevealLabels graph={renderGraph} activeSet={focusSet} selectedNodeId={selectedNodeId} clusterColors={clusterColors} themeMode={themeMode} /> : null}
     </group>
   );
 });
@@ -224,6 +341,8 @@ function NodeSphere({
   color,
   selected,
   active,
+  dimmed,
+  focused,
   processing,
   themeMode,
   compact,
@@ -233,6 +352,8 @@ function NodeSphere({
   color: string;
   selected: boolean;
   active: boolean;
+  dimmed: boolean;
+  focused: boolean;
   processing?: boolean;
   themeMode: "dark" | "light";
   compact?: boolean;
@@ -240,17 +361,25 @@ function NodeSphere({
 }) {
   const mesh = useRef<THREE.Mesh>(null);
   const material = useRef<THREE.MeshStandardMaterial>(null);
-  const radius = bubbleRadius(node, active || selected, compact);
+  const radius = bubbleRadius(node, active || selected || focused, compact);
   const basePosition = useMemo(() => new THREE.Vector3(node.x, node.y, node.z), [node.x, node.y, node.z]);
   const sourceOrDocument = node.type === "source" || node.type === "document";
-  const dimensionalGlow = compact && (sourceOrDocument || active || selected || (node.activation ?? 0) > 0.35);
-  const displayColor = compact && !selected ? (dimensionalGlow ? brightenColor(color, sourceOrDocument ? 0.52 : 0.36) : brightenColor(color, 0.18)) : selected ? brightenColor(color, themeMode === "light" ? 0.34 : 0.24) : color;
+  const dimensionalGlow = compact && (sourceOrDocument || active || focused || selected || (node.activation ?? 0) > 0.35);
+  const displayColor = dimmed
+    ? mutedGraphColor(color, themeMode)
+    : compact && !selected
+      ? dimensionalGlow
+        ? brightenColor(color, sourceOrDocument ? 0.52 : 0.36)
+        : brightenColor(color, 0.18)
+      : selected
+        ? brightenColor(color, themeMode === "light" ? 0.34 : 0.24)
+        : color;
   const hitRadius = compact ? Math.max(radius * (node.type === "chunk" ? 3.4 : 2.7), node.type === "chunk" ? 0.34 : 0.42) : radius;
 
   useFrame(({ clock }) => {
     if (mesh.current) {
       const pulse = active ? 1 + Math.sin(clock.elapsedTime * (processing ? 8 : 5) + node.importance) * (processing ? 0.2 : 0.12) : 1;
-      const drift = compact ? (active || selected ? 0.055 : 0.012) : active || selected ? 0.13 : 0.04;
+      const drift = dimmed ? 0 : compact ? (active || selected ? 0.055 : focused ? 0.025 : 0.012) : active || selected ? 0.13 : focused ? 0.055 : 0.025;
       mesh.current.position.set(
         basePosition.x + Math.sin(clock.elapsedTime * 0.62 + node.importance * 0.003) * drift,
         basePosition.y + Math.cos(clock.elapsedTime * 0.52 + stableHash(node.id) * 0.001) * drift,
@@ -292,22 +421,64 @@ function NodeSphere({
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
       ) : null}
-      <sphereGeometry args={[radius, 22, 22]} />
+      <sphereGeometry args={[radius, active || selected ? 16 : 10, active || selected ? 16 : 10]} />
       <meshStandardMaterial
         ref={material}
         color={displayColor}
         emissive={displayColor}
-        emissiveIntensity={processing ? (themeMode === "light" ? 0.72 : 2.1) : active || selected || dimensionalGlow ? (themeMode === "light" ? 0.42 : 1.25) : themeMode === "light" ? 0.08 : 0.24}
+        emissiveIntensity={
+          dimmed
+            ? 0.01
+            : processing
+              ? themeMode === "light"
+                ? 0.72
+                : 2.1
+              : active || selected
+                ? themeMode === "light"
+                  ? 0.62
+                  : 1.65
+                : focused || dimensionalGlow
+                  ? themeMode === "light"
+                    ? 0.28
+                    : 0.72
+                  : themeMode === "light"
+                    ? 0.06
+                    : 0.16
+        }
         roughness={themeMode === "light" ? 0.18 : 0.24}
         metalness={themeMode === "light" ? 0.16 : 0.42}
         transparent
-        opacity={active || selected || sourceOrDocument ? (themeMode === "light" ? 0.78 : 0.9) : themeMode === "light" ? 0.5 : 0.64}
+        opacity={
+          dimmed
+            ? themeMode === "light"
+              ? 0.075
+              : 0.09
+            : active || selected
+              ? 0.98
+              : focused
+                ? themeMode === "light"
+                  ? 0.72
+                  : 0.84
+                : sourceOrDocument
+                  ? themeMode === "light"
+                    ? 0.66
+                    : 0.78
+                  : themeMode === "light"
+                    ? 0.34
+                    : 0.46
+        }
         depthWrite={false}
       />
       {active || selected ? <BubbleBloom color={color} radius={radius} processing={Boolean(processing)} themeMode={themeMode} /> : null}
       {active || selected ? <PulseRings color={color} radius={radius} themeMode={themeMode} /> : null}
     </mesh>
   );
+}
+
+function mutedGraphColor(color: string, themeMode: "dark" | "light") {
+  return new THREE.Color(color)
+    .lerp(new THREE.Color(themeMode === "light" ? "#d7dcdf" : "#111820"), themeMode === "light" ? 0.82 : 0.88)
+    .getStyle();
 }
 
 function BubbleBloom({ color, radius, processing, themeMode }: { color: string; radius: number; processing: boolean; themeMode: "dark" | "light" }) {
@@ -977,10 +1148,6 @@ function deriveColumnColor(nodes: GraphNode[], clusterColors: Record<string, str
 }
 
 function deriveColumnLabel(nodes: GraphNode[], clusterLabels: Map<string, string>, index: number) {
-  const fixed = knowledgeColumnMeta(index);
-  if (fixed) {
-    return fixed.label;
-  }
   const counts = new Map<string, number>();
   for (const node of nodes) {
     const label = clusterLabels.get(node.clusterId) ?? sourceLabelFromNode(node) ?? "Memory";
@@ -1109,7 +1276,9 @@ function createKnowledgeFiberGeometry(
   weaveModel: KnowledgeWeaveModel,
   activeSet: Set<string>,
   clusterColors: Record<string, string>,
-  themeMode: "dark" | "light"
+  themeMode: "dark" | "light",
+  focusEdgeIds: Set<string>,
+  focusResults: boolean
 ) {
   const positions: number[] = [];
   const colors: number[] = [];
@@ -1131,7 +1300,9 @@ function createKnowledgeFiberGeometry(
     }
 
     const hash = stableHash(`${edge.id}:data-fiber`);
-    const active = edge.type === "query" || activeSet.has(edge.source) || activeSet.has(edge.target);
+    const active = focusResults
+      ? focusEdgeIds.has(edge.id)
+      : edge.type === "query" || activeSet.has(edge.source) || activeSet.has(edge.target);
     const sourceColor = new THREE.Color(clusterColors[source.clusterId] ?? source.color);
     const targetColor = new THREE.Color(clusterColors[target.clusterId] ?? target.color);
     const edgeColor =
@@ -1140,8 +1311,8 @@ function createKnowledgeFiberGeometry(
         : edge.type === "source"
           ? temp.copy(sourceColor).lerp(hash % 2 === 0 ? cyan : coral, 0.42).lerp(white, 0.18).clone()
           : temp.copy(sourceColor).lerp(targetColor, 0.5).lerp(hash % 2 === 0 ? cyan : coral, 0.34).clone();
-    const sourceEdgeVisible = edge.type !== "source" || active || Math.abs(hash) % 6 === 0;
-    const strandRepeats = !sourceEdgeVisible ? 0 : active ? 8 : edge.type === "source" ? 1 : edge.type === "citation" ? 3 : 2;
+    const sourceEdgeVisible = focusResults ? active : edge.type !== "source" || active || Math.abs(hash) % 6 === 0;
+    const strandRepeats = !sourceEdgeVisible ? 0 : active ? (focusResults ? 5 : 8) : edge.type === "source" ? 1 : edge.type === "citation" ? 3 : 2;
     for (let repeat = 0; repeat < strandRepeats; repeat += 1) {
       const typeBase = edge.type === "query" ? 0.68 : edge.type === "source" ? 0.036 : edge.type === "citation" ? 0.16 : 0.072;
       const intensity = (active ? typeBase * 1.9 : typeBase) * Math.max(0.42, Math.min(1.18, edge.weight || 0.62));
@@ -1149,7 +1320,9 @@ function createKnowledgeFiberGeometry(
     }
   }
 
-  addTowerFiberBundles(positions, colors, weaveModel.columns, themeMode);
+  if (!focusResults) {
+    addTowerFiberBundles(positions, colors, weaveModel.columns, themeMode);
+  }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -1316,7 +1489,7 @@ function cubicBezier(start: THREE.Vector3, controlA: THREE.Vector3, controlB: TH
   );
 }
 
-function MemorySpines({ geometry, themeMode }: { geometry: THREE.BufferGeometry; themeMode: "dark" | "light" }) {
+function MemorySpines({ dimmed, geometry, themeMode }: { dimmed: boolean; geometry: THREE.BufferGeometry; themeMode: "dark" | "light" }) {
   const points = useRef<THREE.Points>(null);
   const material = useRef<THREE.PointsMaterial>(null);
 
@@ -1326,7 +1499,7 @@ function MemorySpines({ geometry, themeMode }: { geometry: THREE.BufferGeometry;
       points.current.scale.set(1, breath, 1);
     }
     if (material.current) {
-      material.current.opacity = (themeMode === "light" ? 0.78 : 0.93) + Math.sin(clock.elapsedTime * 1.25) * 0.045;
+      material.current.opacity = (dimmed ? (themeMode === "light" ? 0.12 : 0.16) : themeMode === "light" ? 0.72 : 0.84) + Math.sin(clock.elapsedTime * 1.25) * (dimmed ? 0.015 : 0.035);
     }
   });
 
@@ -1497,7 +1670,6 @@ function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; theme
   return (
     <>
       {columns.map((column) => {
-        const meta = knowledgeColumnMeta(column.index);
         return (
           <Html
             key={column.id}
@@ -1514,10 +1686,10 @@ function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; theme
             }}
           >
             <div className="text-[9px] font-semibold uppercase" style={{ color: "#dffaff" }}>
-              {meta?.tower ?? `Memory Tower ${String(column.index + 1).padStart(2, "0")}`}
+              {`Memory lane ${String(column.index + 1).padStart(2, "0")}`}
             </div>
-            <div className="mt-1 text-[7px] uppercase text-cyan-100/85">{meta?.label ?? column.label}</div>
-            <div className="mt-1 text-[7px] text-cyan-50/80">{meta?.amount ?? `${Math.max(1, column.memoryCount).toLocaleString()} indexed memories`}</div>
+            <div className="mt-1 text-[7px] uppercase text-cyan-100/85">{column.label}</div>
+            <div className="mt-1 text-[7px] text-cyan-50/80">{column.memoryCount.toLocaleString()} projected memories</div>
           </Html>
         );
       })}
@@ -1525,20 +1697,19 @@ function ColumnHudLabels({ columns, themeMode }: { columns: WeaveColumn[]; theme
   );
 }
 
-function knowledgeColumnMeta(index: number) {
-  return [
-    { tower: "Memory Tower 07", label: "Episodic Archive", amount: "2.19 PB" },
-    { tower: "Memory Tower 03", label: "Semantic Core", amount: "7.68 PB" },
-    { tower: "Memory Tower 11", label: "Procedural Library", amount: "4.02 PB" },
-    { tower: "Memory Tower 01", label: "Primary Index", amount: "9.34 PB" },
-    { tower: "Memory Tower 02", label: "Context Engine", amount: "6.11 PB" },
-    { tower: "Memory Tower 08", label: "Sensorium Stream", amount: "3.71 PB" },
-    { tower: "Memory Tower 04", label: "Long Term Store", amount: "12.84 PB" },
-    { tower: "Memory Tower 09", label: "Inference Stack", amount: "5.32 PB" }
-  ][index];
-}
-
-function WeaveHudPanels({ themeMode }: { themeMode: "dark" | "light" }) {
+function WeaveHudPanels({
+  activeCount,
+  edgeCount,
+  nodeCount,
+  sourceCount,
+  themeMode
+}: {
+  activeCount: number;
+  edgeCount: number;
+  nodeCount: number;
+  sourceCount: number;
+  themeMode: "dark" | "light";
+}) {
   const hudColor = themeMode === "light" ? "#164156" : "#dffaff";
 
   return (
@@ -1551,8 +1722,8 @@ function WeaveHudPanels({ themeMode }: { themeMode: "dark" | "light" }) {
         className="pointer-events-none w-[202px] select-none rounded border px-3 py-2 text-left font-mono leading-tight shadow-glow backdrop-blur-md max-sm:hidden"
         style={{ borderColor: "#55ddff", background: "rgba(5, 18, 42, 0.42)", color: hudColor }}
       >
-        <div className="text-[14px] uppercase text-cyan-200 max-sm:text-[11px]">Knowledge Weave</div>
-        <div className="mt-1 text-[7px] uppercase text-white/50">Neural Memory Mesh</div>
+        <div className="text-[14px] uppercase text-cyan-200 max-sm:text-[11px]">Memory weave</div>
+        <div className="mt-1 text-[7px] uppercase text-white/50">Live visual projection</div>
       </Html>
       <Html
         position={[-30.15, 6.45, 1.3]}
@@ -1562,52 +1733,16 @@ function WeaveHudPanels({ themeMode }: { themeMode: "dark" | "light" }) {
         className="pointer-events-none w-[178px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
         style={{ background: "rgba(5, 18, 42, 0.25)" }}
       >
-        <div className="text-[8px] uppercase text-cyan-200">System Overview</div>
+        <div className="text-[8px] uppercase text-cyan-200">Visual map</div>
         <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
-          <span>Total Nodes</span>
-          <span>148.6 B</span>
-          <span>Active Nodes</span>
-          <span>86.3 B</span>
-          <span>Total Records</span>
-          <span>2.7 T</span>
-          <span>Signal Flow</span>
-          <span>98.7 P/s</span>
-        </div>
-      </Html>
-      <Html
-        position={[28.8, 10.7, 2.4]}
-        center
-        distanceFactor={42}
-        zIndexRange={[22, 0]}
-        className="pointer-events-none w-[156px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
-        style={{ background: "rgba(5, 18, 42, 0.24)" }}
-      >
-        <div className="text-[8px] uppercase text-cyan-200">Signal Routing</div>
-        <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
-          <span>Excitatory</span>
-          <span className="text-[#ff8f80]">86%</span>
-          <span>Inhibitory</span>
-          <span className="text-cyan-200">14%</span>
-          <span>Plastic Adapt</span>
-          <span>87.2%</span>
-        </div>
-      </Html>
-      <Html
-        position={[27.2, -12.4, 5.1]}
-        center
-        distanceFactor={44}
-        zIndexRange={[22, 0]}
-        className="pointer-events-none w-[178px] select-none rounded border border-cyan-300/45 px-3 py-2 text-left font-mono leading-tight text-cyan-50/80 shadow-glow backdrop-blur-md max-sm:hidden"
-        style={{ background: "rgba(5, 18, 42, 0.22)" }}
-      >
-        <div className="text-[8px] uppercase text-cyan-200">Network Status</div>
-        <div className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 text-[6.5px]">
-          <span>Stability</span>
-          <span>98.3%</span>
-          <span>Coherence</span>
-          <span>96.7%</span>
-          <span>Latency</span>
-          <span>0.78 ms</span>
+          <span>Projected memories</span>
+          <span>{nodeCount.toLocaleString()}</span>
+          <span>Query matches</span>
+          <span className={activeCount > 0 ? "text-bio" : undefined}>{activeCount.toLocaleString()}</span>
+          <span>Relationships</span>
+          <span>{edgeCount.toLocaleString()}</span>
+          <span>Source groups</span>
+          <span>{sourceCount.toLocaleString()}</span>
         </div>
       </Html>
     </>
@@ -1913,6 +2048,8 @@ function signalPulseColor(time: number, themeMode: "dark" | "light", simulationT
 function createParticleGeometry(
   graph: SemanticGraph | ActivatedGraph,
   activeSet: Set<string>,
+  focusSet: Set<string>,
+  focusResults: boolean,
   clusterColors: Record<string, string>,
   themeMode: "dark" | "light",
   simulationTheme: SimulationThemeId
@@ -1925,7 +2062,7 @@ function createParticleGeometry(
 
   for (const cluster of graph.clusters) {
     const baseNodes = cluster.nodeIds.map((id) => nodeById.get(id)).filter((node): node is GraphNode => Boolean(node));
-    const count = Math.max(1250, Math.min(3200, baseNodes.length * 900 + 900));
+    const count = Math.max(360, Math.min(900, baseNodes.length * 180 + 240));
     for (let index = 0; index < count; index += 1) {
       const anchor = baseNodes[index % Math.max(1, baseNodes.length)] ?? {
         id: `cluster-${cluster.id}`,
@@ -1941,11 +2078,37 @@ function createParticleGeometry(
       const vertical = (((hash >>> 14) % 1000) / 1000 - 0.5) * 7.2;
       const activation = anchor.activation ?? 0;
       const active = activation > 0.68 || activeSet.has(anchor.id);
+      const focused = focusSet.has(anchor.id);
 
       positions.push(anchor.x + Math.cos(angle) * radius, anchor.y + vertical, anchor.z + Math.sin(angle) * radius);
       const clusterColor = clusterColors[cluster.id] ?? cluster.color;
-      color.set(active ? new THREE.Color(clusterColor).lerp(new THREE.Color(theme.query), themeMode === "light" ? 0.28 : 0.42).getStyle() : clusterColor);
-      const intensity = active ? (themeMode === "light" ? 0.78 : 0.95) : themeMode === "light" ? 0.44 + ((hash >>> 8) % 100) / 230 : 0.34 + ((hash >>> 8) % 100) / 180;
+      color.set(clusterColor);
+      if (active) {
+        color.lerp(new THREE.Color(theme.query), themeMode === "light" ? 0.38 : 0.55);
+      } else if (focusResults && focused) {
+        color.lerp(new THREE.Color(theme.coolLight), themeMode === "light" ? 0.28 : 0.42);
+      } else if (focusResults) {
+        color.lerp(new THREE.Color(theme.background), themeMode === "light" ? 0.74 : 0.86);
+      }
+      const intensity = focusResults
+        ? active
+          ? themeMode === "light"
+            ? 0.88
+            : 1.08
+          : focused
+            ? themeMode === "light"
+              ? 0.48
+              : 0.62
+            : themeMode === "light"
+              ? 0.13
+              : 0.09
+        : active
+          ? themeMode === "light"
+            ? 0.78
+            : 0.95
+          : themeMode === "light"
+            ? 0.36 + ((hash >>> 8) % 100) / 280
+            : 0.27 + ((hash >>> 8) % 100) / 230;
       colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     }
   }
@@ -2045,7 +2208,13 @@ function curvePoint(
   ];
 }
 
-function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: boolean, activeSet = new Set<string>()): THREE.BufferGeometry {
+function createEdgeGeometry(
+  graph: SemanticGraph | ActivatedGraph,
+  activeOnly: boolean,
+  activeSet = new Set<string>(),
+  focusEdgeIds?: Set<string>,
+  visibleNodeIds?: Set<string>
+): THREE.BufferGeometry {
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   if ("queryNode" in graph && graph.queryNode) {
     nodeById.set(graph.queryNode.id, graph.queryNode);
@@ -2053,13 +2222,22 @@ function createEdgeGeometry(graph: SemanticGraph | ActivatedGraph, activeOnly: b
   const positions: number[] = [];
 
   for (const edge of graph.edges) {
-    const isActive = edge.type === "query" || (activeSet.has(edge.source) && activeSet.has(edge.target));
+    const isActive = focusEdgeIds
+      ? focusEdgeIds.has(edge.id)
+      : edge.type === "query" || (activeSet.has(edge.source) && activeSet.has(edge.target));
     if (activeOnly !== isActive) {
       continue;
     }
     const source = nodeById.get(edge.source);
     const target = nodeById.get(edge.target);
     if (!source || !target) {
+      continue;
+    }
+    if (
+      visibleNodeIds &&
+      ((source.type !== "query" && !visibleNodeIds.has(source.id)) ||
+        (target.type !== "query" && !visibleNodeIds.has(target.id)))
+    ) {
       continue;
     }
     const hash = stableHash(`${edge.source}:${edge.target}:${edge.type}`);

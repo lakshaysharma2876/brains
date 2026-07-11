@@ -1,6 +1,7 @@
 import { tongDatsManifest } from "@/data/tong-dats-manifest";
 import { createEmptyGraph } from "@/lib/core/brain-index";
 import { createChatResponse } from "@/lib/core/chat";
+import { activateGraphForCitations, collectActivatedMemoryContext } from "@/lib/core/citation-graph";
 import { calculateEmbeddingCost, calculateModelCost, EMBEDDING_PRICING, MODEL_PRICING } from "@/lib/core/cost";
 import { exportFineTuneJsonl, exportRagEvalJsonl } from "@/lib/core/export";
 import { activateGraphForQuery, buildSemanticGraph } from "@/lib/core/graph";
@@ -16,6 +17,7 @@ import type { ChatModel, EmbeddingModel } from "@/lib/core/cost";
 import type { ChatMemoryContext } from "@/lib/server/chat-memory";
 import type {
   BrainIndex,
+  ActivatedGraph,
   GraphEdge,
   GraphNode,
   KnowledgeChunk,
@@ -271,31 +273,18 @@ If the corpus has not been indexed or no strong source match exists, say that in
         chatMemory
       });
       if (vectorAnswer) {
+        const citations = vectorAnswer.citations ?? [];
         const graph =
-          this.chunks.length > 0
-            ? activateGraphForQuery(this.graph, this.chunks, question, 12)
+          citations.length > 0
+            ? activateGraphForCitations(this.graph, this.chunks, this.documents, citations, question, 12)
             : { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] };
-            
-        let knowledgeGraph = undefined;
-        if (simulationTheme === "knowledge-graph-workflow" && this.chunks.length > 0) {
-           const activeChunksText = graph.activeNodeIds
-             .map(id => this.chunks.find(c => c.id === id)?.text)
-             .filter(Boolean) as string[];
-             
-           const activeDocsText = graph.activeNodeIds
-             .map(id => {
-                const chunk = this.chunks.find(c => c.id === id);
-                if (!chunk) return null;
-                return this.documents.find(d => d.id === chunk.documentId)?.content;
-             })
-             .filter(Boolean) as string[];
-           
-           try {
-             knowledgeGraph = await processKnowledgeGraphWorkflow(question, activeChunksText, activeDocsText.slice(0, 3));
-           } catch (e) {
-             console.error("Knowledge graph workflow failed:", e);
-           }
-        }
+        const knowledgeGraph = await buildKnowledgeGraphForQuery(
+          simulationTheme,
+          question,
+          graph,
+          this.chunks,
+          this.documents
+        );
         
         return {
           answer: vectorAnswer.answer,
@@ -355,32 +344,19 @@ If the corpus has not been indexed or no strong source match exists, say that in
       });
     }
     this.graph = {
-      nodes: response.graph.nodes,
-      edges: response.graph.edges,
+      nodes: response.graph.nodes.map((node) => ({ ...node, activation: undefined })),
+      edges: response.graph.edges.filter((edge) => edge.type !== "query"),
       clusters: response.graph.clusters,
       updatedAt: response.graph.updatedAt
     };
     
-    let knowledgeGraph = undefined;
-    if (simulationTheme === "knowledge-graph-workflow" && this.chunks.length > 0) {
-       const activeChunksText = response.activatedNodeIds
-         .map(id => this.chunks.find(c => c.id === id)?.text)
-         .filter(Boolean) as string[];
-         
-       const activeDocsText = response.activatedNodeIds
-         .map(id => {
-            const chunk = this.chunks.find(c => c.id === id);
-            if (!chunk) return null;
-            return this.documents.find(d => d.id === chunk.documentId)?.content;
-         })
-         .filter(Boolean) as string[];
-       
-       try {
-         knowledgeGraph = await processKnowledgeGraphWorkflow(question, activeChunksText, activeDocsText.slice(0, 3));
-       } catch (e) {
-         console.error("Knowledge graph workflow failed:", e);
-       }
-    }
+    const knowledgeGraph = await buildKnowledgeGraphForQuery(
+      simulationTheme,
+      question,
+      response.graph,
+      this.chunks,
+      this.documents
+    );
     
     return { ...response, knowledgeGraph };
   }
@@ -447,6 +423,34 @@ If the corpus has not been indexed or no strong source match exists, say that in
     this.documents = [...documents, ...nonPlatformDocuments];
     this.indexStatus = "ready";
     this.rebuild();
+  }
+}
+
+async function buildKnowledgeGraphForQuery(
+  simulationTheme: string | undefined,
+  question: string,
+  graph: SemanticGraph | ActivatedGraph,
+  chunks: KnowledgeChunk[],
+  documents: KnowledgeDocument[]
+) {
+  if (simulationTheme !== "knowledge-graph-workflow" || !("activeNodeIds" in graph) || graph.activeNodeIds.length === 0) {
+    return undefined;
+  }
+
+  const context = collectActivatedMemoryContext(graph, chunks, documents, graph.activeNodeIds);
+  if (context.chunkTexts.length === 0) {
+    return undefined;
+  }
+
+  try {
+    return await processKnowledgeGraphWorkflow(
+      question,
+      context.chunkTexts,
+      context.documentTexts.slice(0, 3)
+    );
+  } catch (error) {
+    console.error("Knowledge graph workflow failed:", error);
+    return undefined;
   }
 }
 
