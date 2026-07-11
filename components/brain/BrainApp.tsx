@@ -150,6 +150,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [neuralGraphOpen, setNeuralGraphOpen] = useState(false);
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
   const restoredClientStateRef = useRef(false);
+  const restoredChatSessionRef = useRef(false);
   const simulationThemeRef = useRef<SimulationThemeId>(simulationTheme);
   const simulationThemeVersionRef = useRef(0);
   const brainRequestVersionRef = useRef(0);
@@ -292,6 +293,18 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       window.localStorage.setItem(clientStorageKey("assistant-name"), assistantName);
     }
   }, [assistantName, clientMode]);
+
+  useEffect(() => {
+    if (!clientMode || restoredChatSessionRef.current || chatSessions.length === 0) {
+      return;
+    }
+    const savedChatSessionId = window.localStorage.getItem(clientStorageKey("chat-session-id"));
+    if (savedChatSessionId) {
+      return;
+    }
+    restoredChatSessionRef.current = true;
+    void loadChatSession(chatSessions[0].id, { closePanel: false });
+  }, [chatSessions, clientMode, loadChatSession]);
 
   useEffect(() => {
     window.localStorage.setItem(clientStorageKey("visual-nodes-visible"), String(visualNodesVisible));
@@ -496,8 +509,9 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setQueryPending(false);
     setChatHistoryLoading(false);
     setMessages([welcomeMessage]);
-    setChatSessionId(null);
-    window.localStorage.removeItem(clientStorageKey("chat-session-id"));
+    const nextSessionId = `chat-${crypto.randomUUID()}`;
+    setChatSessionId(nextSessionId);
+    window.localStorage.setItem(clientStorageKey("chat-session-id"), nextSessionId);
     setSelectedNodeId(null);
     setNodeDetail(null);
     setActiveNodeIds([]);
