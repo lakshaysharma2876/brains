@@ -184,9 +184,6 @@ export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
 }
 
 export async function listClientTrainingJobs(limit = 12, options: { processQueued?: boolean } = {}): Promise<ClientTrainingJob[]> {
-  if (!isTongClient()) {
-    return [];
-  }
   const config = getSupabaseConfig();
   if (!config) {
     return [];
