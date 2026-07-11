@@ -354,11 +354,11 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       
       if (simulationTheme === "knowledge-graph-workflow") {
         const store = useKnowledgeGraphStore.getState();
-        const hasKnowledgeGraph = Boolean(json.knowledgeGraph);
-        setLastQueryHadKnowledgeGraph(hasKnowledgeGraph);
-        if (hasKnowledgeGraph) {
+        if (json.knowledgeGraph) {
+          setLastQueryHadKnowledgeGraph(true);
           store.setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
         } else {
+          setLastQueryHadKnowledgeGraph(false);
           store.clear();
         }
         store.setLoading(false);
