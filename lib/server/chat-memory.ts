@@ -99,6 +99,18 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
   }
 }
 
+export async function createChatSession(sessionId?: string): Promise<ChatSessionSummary> {
+  const normalizedSessionId = normalizeSessionId(sessionId);
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    const session = getLocalSession(normalizedSessionId);
+    return sessionSummaryFromRow(session);
+  }
+
+  const existing = await ensureRemoteSession(normalizedSessionId, supabase);
+  return sessionSummaryFromRow(existing);
+}
+
 export async function rememberChatTurn(input: {
   sessionId: string;
   question: string;

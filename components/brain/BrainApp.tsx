@@ -509,14 +509,27 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setQueryPending(false);
     setChatHistoryLoading(false);
     setMessages([welcomeMessage]);
-    const nextSessionId = `chat-${crypto.randomUUID()}`;
-    setChatSessionId(nextSessionId);
-    window.localStorage.setItem(clientStorageKey("chat-session-id"), nextSessionId);
     setSelectedNodeId(null);
     setNodeDetail(null);
     setActiveNodeIds([]);
     setLastQueryHadKnowledgeGraph(false);
     useKnowledgeGraphStore.getState().clear();
+    let nextSessionId = `chat-${crypto.randomUUID()}`;
+    try {
+      const response = await fetch("/api/client/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: nextSessionId })
+      });
+      const json = (await response.json().catch(() => null)) as { session?: { id: string }; error?: string } | null;
+      if (response.ok && json?.session?.id) {
+        nextSessionId = json.session.id;
+      }
+    } catch {
+      // Fall back to a client-generated session id if the API is unavailable.
+    }
+    setChatSessionId(nextSessionId);
+    window.localStorage.setItem(clientStorageKey("chat-session-id"), nextSessionId);
     await refreshState(requestVersion);
     if (clientMode) {
       void loadChatSessions();
