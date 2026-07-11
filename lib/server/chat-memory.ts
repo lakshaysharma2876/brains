@@ -54,6 +54,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
   const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (!supabase) {
+    console.warn("Chat memory is using local in-memory storage because Supabase chat env vars are missing.");
     const session = getLocalSession(sessionId);
     return {
       sessionId,
@@ -103,6 +104,7 @@ export async function createChatSession(sessionId?: string): Promise<ChatSession
   const normalizedSessionId = normalizeSessionId(sessionId);
   const supabase = getSupabaseConfig();
   if (!supabase) {
+    console.warn("Chat session creation is using local in-memory storage because Supabase chat env vars are missing.");
     const session = getLocalSession(normalizedSessionId);
     return sessionSummaryFromRow(session);
   }
@@ -127,6 +129,7 @@ export async function rememberChatTurn(input: {
   ]);
 
   if (!supabase) {
+    console.warn("Chat turn persistence is using local in-memory storage because Supabase chat env vars are missing.");
     const session = getLocalSession(input.sessionId);
     session.messages.push({ role: "user", content: input.question, createdAt: now }, { role: "assistant", content: input.answer, createdAt: now });
     session.summary = updateRollingSummary(session.summary ?? "", session.messages);
@@ -215,6 +218,7 @@ export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
+    console.warn("Chat session listing is using local in-memory storage because Supabase chat env vars are missing.");
     return Array.from(localSessions.values())
       .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
       .slice(0, limit)
@@ -236,6 +240,7 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
+    console.warn("Loading stored chat session is using local in-memory storage because Supabase chat env vars are missing.");
     const session = getLocalSession(sessionId);
     return {
       session: sessionSummaryFromRow(session),
@@ -452,9 +457,25 @@ function extractDurableMemory(question: string): string | null {
 type SupabaseConfig = { url: string; key: string };
 
 function getSupabaseConfig(): SupabaseConfig | null {
-  const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = firstEnv("CLIENT_SETTINGS_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+  const key = firstEnv(
+    "CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE"
+  );
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
+}
+
+function firstEnv(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: SupabaseConfig): Promise<T> {
