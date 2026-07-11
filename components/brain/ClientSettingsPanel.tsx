@@ -547,20 +547,43 @@ export function ClientSettingsPanel({
     }
   }
 
-  async function uploadFileToSignedStorage(file: File, signedFile: SignedUploadFile) {
-    const uploadBody = new FormData();
-    uploadBody.append("cacheControl", "3600");
-    uploadBody.append("", file, file.name);
-    const response = await fetch(signedFile.signedUrl, {
-      method: "PUT",
-      body: uploadBody
-    });
-    if (!response.ok) {
-      const message = await response.text().catch(() => "");
-      throw new Error(`Storage upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
-    }
-  }
+  // async function uploadFileToSignedStorage(file: File, signedFile: SignedUploadFile) {
+  //   const uploadBody = new FormData();
+  //   uploadBody.append("cacheControl", "3600");
+  //   uploadBody.append("", file, file.name);
+  //   const response = await fetch(signedFile.signedUrl, {
+  //     method: "PUT",
+  //     body: uploadBody
+  //   });
+  //   if (!response.ok) {
+  //     const message = await response.text().catch(() => "");
+  //     throw new Error(`Storage upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
+  //   }
+  // }
 
+
+  async function uploadFileToSignedStorage(
+  file: File,
+  signedFile: SignedUploadFile
+) {
+  const response = await fetch(signedFile.signedUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type":
+        signedFile.type || file.type || "application/octet-stream"
+    },
+    body: file
+  });
+
+  if (!response.ok) {
+    const message = await response.text().catch(() => "");
+
+    throw new Error(
+      `Storage upload failed for ${file.name}: ` +
+        `${response.status} ${message.slice(0, 180)}`
+    );
+  }
+}
   async function requestStoragePlan(planId: string) {
     setUpgradePendingPlan(planId);
     setUploadMessage("");
