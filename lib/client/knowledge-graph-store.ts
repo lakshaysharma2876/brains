@@ -37,5 +37,5 @@ export const useKnowledgeGraphStore = create<KnowledgeGraphState>((set) => ({
   setGraph: (nodes, edges) => set({ nodes, edges }),
   setLoading: (isLoading) => set({ isLoading }),
   setSelectedNodeId: (selectedNodeId) => set({ selectedNodeId }),
-  clear: () => set({ nodes: [], edges: [], selectedNodeId: null }),
+  clear: () => set({ nodes: [], edges: [], selectedNodeId: null, isLoading: false }),
 }));

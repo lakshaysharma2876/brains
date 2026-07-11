@@ -137,6 +137,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [chatHistoryError, setChatHistoryError] = useState("");
+  const [lastQueryHadKnowledgeGraph, setLastQueryHadKnowledgeGraph] = useState(false);
   const clientMode = mode === "client";
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const [neuralGraphOpen, setNeuralGraphOpen] = useState(false);
@@ -319,6 +320,11 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setMessages((current) => [...current, userMessage]);
     setActiveNodeIds(previewNodeIds);
     setQueryPending(true);
+    if (simulationTheme === "knowledge-graph-workflow") {
+      const store = useKnowledgeGraphStore.getState();
+      store.clear();
+      store.setLoading(true);
+    }
 
     try {
       const response = await fetch("/api/brain/query", {
@@ -346,8 +352,16 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         void loadChatSessions();
       }
       
-      if (simulationTheme === "knowledge-graph-workflow" && json.knowledgeGraph) {
-        useKnowledgeGraphStore.getState().setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
+      if (simulationTheme === "knowledge-graph-workflow") {
+        const store = useKnowledgeGraphStore.getState();
+        if (json.knowledgeGraph) {
+          setLastQueryHadKnowledgeGraph(true);
+          store.setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
+        } else {
+          setLastQueryHadKnowledgeGraph(false);
+          store.clear();
+        }
+        store.setLoading(false);
       }
 
       setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
@@ -368,6 +382,9 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         await handleSelectNode(firstNodeId);
       }
     } catch (error) {
+      if (simulationTheme === "knowledge-graph-workflow") {
+        useKnowledgeGraphStore.getState().setLoading(false);
+      }
       setMessages((current) => [
         ...current,
         {
@@ -623,6 +640,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             {simulationTheme === "knowledge-graph-workflow" ? (
               <KnowledgeGraphScene 
                 processing={queryPending}
+                hasGraphData={lastQueryHadKnowledgeGraph}
                 themeMode={themeMode}
               />
             ) : (

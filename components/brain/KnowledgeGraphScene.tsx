@@ -8,12 +8,14 @@ import { useKnowledgeGraphStore, KGNode, KGEdge } from "@/lib/client/knowledge-g
 
 interface KnowledgeGraphSceneProps {
   processing?: boolean;
+  hasGraphData?: boolean;
   themeMode: "dark" | "light";
 }
 
-export function KnowledgeGraphScene({ processing, themeMode }: KnowledgeGraphSceneProps) {
+export function KnowledgeGraphScene({ processing, hasGraphData, themeMode }: KnowledgeGraphSceneProps) {
   const { nodes, edges, isLoading } = useKnowledgeGraphStore();
   const showShimmer = processing || isLoading;
+  const isEmpty = !showShimmer && nodes.length === 0;
 
   return (
     <div className="relative h-full w-full bg-black">
@@ -28,6 +30,20 @@ export function KnowledgeGraphScene({ processing, themeMode }: KnowledgeGraphSce
           </div>
         </div>
       )}
+      {isEmpty ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center">
+          <div className="max-w-sm rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm text-muted backdrop-blur">
+            No extracted graph is available yet.
+          </div>
+        </div>
+      ) : null}
+      <div className="pointer-events-none absolute left-4 top-4 z-20 rounded-md border border-white/10 bg-black/60 px-3 py-2 text-[11px] leading-5 text-muted backdrop-blur">
+        <div className="font-semibold text-mist">Knowledge graph status</div>
+        <div>Loading: {showShimmer ? "yes" : "no"}</div>
+        <div>API graph: {hasGraphData ? "yes" : "no"}</div>
+        <div>Nodes: {nodes.length.toLocaleString()}</div>
+        <div>Edges: {edges.length.toLocaleString()}</div>
+      </div>
       <Canvas
         className="h-full w-full"
         camera={{ position: [0, 15, 45], fov: 50, near: 0.1, far: 200 }}
