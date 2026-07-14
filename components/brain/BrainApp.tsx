@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -22,6 +21,7 @@ import {
   X
 } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
+import { BrainHQMark } from "./BrainHQBrand";
 import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -600,8 +600,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber/45 bg-black shadow-[0_0_18px_rgba(255,168,43,0.18)]">
-            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={36} height={36} className="h-full w-full object-cover" priority />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d7ff45] shadow-[0_0_18px_rgba(215,255,69,0.18)]">
+            <BrainHQMark tone="ink" className="h-5 w-5 [&_i]:bg-black" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">BrainHQ</div>

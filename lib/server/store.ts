@@ -519,7 +519,9 @@ function documentFromTrainingFile(job: ClientTrainingJob, file: ClientTrainingFi
   if (!name) {
     return null;
   }
-  const bytes = file.openaiFileBytes || file.size || 0;
+  // Old completed uploads can lack an individual file size even though the
+  // job total is recorded. For a single-file job that total is authoritative.
+  const bytes = file.openaiFileBytes || file.size || (job.fileCount === 1 ? job.totalBytes : 0);
   const status = file.vectorStoreFileStatus || job.status;
   const vectorLine = job.vectorStoreId ? `OpenAI vector store: ${job.vectorStoreId}` : "OpenAI vector store pending";
   const content = [

@@ -54,14 +54,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
   const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (!supabase) {
-    console.warn("Chat memory is using local in-memory storage because Supabase chat env vars are missing.");
-    const session = getLocalSession(sessionId);
-    return {
-      sessionId,
-      summary: session.summary ?? "",
-      durableMemories: session.durableMemories,
-      recentMessages: selectRecentMessages([...session.messages, ...(input.fallbackMessages ?? [])])
-    };
+    throw new Error("Persistent chat is not configured for this brain. Redeploy it with the BrainHQ Supabase server credentials.");
   }
 
   try {
@@ -89,14 +82,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
       ])
     };
   } catch (error) {
-    console.warn("Supabase chat memory unavailable; using local session memory", error);
-    const session = getLocalSession(sessionId);
-    return {
-      sessionId,
-      summary: session.summary ?? "",
-      durableMemories: session.durableMemories,
-      recentMessages: selectRecentMessages([...session.messages, ...(input.fallbackMessages ?? [])])
-    };
+    throw new Error(`Persistent chat could not be loaded: ${error instanceof Error ? error.message : "unknown Supabase error"}`);
   }
 }
 
@@ -104,9 +90,7 @@ export async function createChatSession(sessionId?: string): Promise<ChatSession
   const normalizedSessionId = normalizeSessionId(sessionId);
   const supabase = getSupabaseConfig();
   if (!supabase) {
-    console.warn("Chat session creation is using local in-memory storage because Supabase chat env vars are missing.");
-    const session = getLocalSession(normalizedSessionId);
-    return sessionSummaryFromRow(session);
+    throw new Error("Persistent chat is not configured for this brain.");
   }
 
   const existing = await ensureRemoteSession(normalizedSessionId, supabase);
@@ -129,14 +113,7 @@ export async function rememberChatTurn(input: {
   ]);
 
   if (!supabase) {
-    console.warn("Chat turn persistence is using local in-memory storage because Supabase chat env vars are missing.");
-    const session = getLocalSession(input.sessionId);
-    session.messages.push({ role: "user", content: input.question, createdAt: now }, { role: "assistant", content: input.answer, createdAt: now });
-    session.summary = updateRollingSummary(session.summary ?? "", session.messages);
-    session.updated_at = now;
-    session.last_message_at = now;
-    maybeCaptureDurableMemory(session, input.question);
-    return;
+    throw new Error("Persistent chat is not configured for this brain.");
   }
 
   const existing = await ensureRemoteSession(input.sessionId, supabase);
@@ -218,11 +195,7 @@ export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
-    console.warn("Chat session listing is using local in-memory storage because Supabase chat env vars are missing.");
-    return Array.from(localSessions.values())
-      .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
-      .slice(0, limit)
-      .map(sessionSummaryFromRow);
+    throw new Error("Persistent chat is not configured for this brain.");
   }
 
   const rows = await supabaseRequest<ChatSessionRow[]>(
@@ -240,17 +213,7 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
-    console.warn("Loading stored chat session is using local in-memory storage because Supabase chat env vars are missing.");
-    const session = getLocalSession(sessionId);
-    return {
-      session: sessionSummaryFromRow(session),
-      messages: session.messages.map((message, index) => ({
-        id: `${sessionId}-${index}`,
-        role: message.role,
-        content: message.content,
-        createdAt: message.createdAt ?? session.created_at
-      }))
-    };
+    throw new Error("Persistent chat is not configured for this brain.");
   }
 
   const [sessions, messages] = await Promise.all([

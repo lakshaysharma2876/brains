@@ -1320,10 +1320,6 @@ function createKnowledgeFiberGeometry(
     }
   }
 
-  if (!focusResults) {
-    addTowerFiberBundles(positions, colors, weaveModel.columns, themeMode);
-  }
-
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
