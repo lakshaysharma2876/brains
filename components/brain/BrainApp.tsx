@@ -416,11 +416,12 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         setChatSessionId(json.sessionId);
       }
       setLearningNotice(
-        json.learning
+        json.chatPersistenceWarning ??
+          (json.learning
           ? json.learning.mode === "forced"
             ? "Saved to long-term memory."
             : "A preference was saved to long-term memory."
-          : ""
+          : "")
       );
       if (clientMode) {
         void loadChatSessions();

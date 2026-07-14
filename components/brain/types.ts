@@ -62,6 +62,7 @@ export interface QueryResponse {
   cost: CostEstimate;
   sessionId?: string;
   learning?: { mode: "self" | "forced"; content: string } | null;
+  chatPersistenceWarning?: string;
   knowledgeGraph?: { nodes: KGNode[]; edges: KGEdge[] };
 }
 

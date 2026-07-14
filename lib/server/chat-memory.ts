@@ -501,5 +501,5 @@ async function supabaseRequest<T>(path: string, init: RequestInit, config: Supab
     return undefined as T;
   }
   const text = await response.text();
-  return text ? (JSON.parse(text) as T) : (undefined as T);
+  return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
