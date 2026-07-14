@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearTongAuthCookie, isTongClientAuthorized, isTongPassphrase, tongAuthCookie } from "@/lib/server/client-auth";
+import { clearTongAuthCookie, isTongClientAuthorized, tongAuthCookie, verifyClientMfaAccessToken } from "@/lib/server/client-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,11 +9,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as { passphrase?: string };
-  if (!isTongPassphrase(body.passphrase ?? "")) {
-    return NextResponse.json({ authenticated: false, error: "Incorrect passphrase." }, { status: 401 });
+  const body = (await request.json().catch(() => ({}))) as { accessToken?: string };
+  if (!await verifyClientMfaAccessToken(body.accessToken?.trim() || "")) {
+    return NextResponse.json({ authenticated: false, error: "Complete your authenticator verification before unlocking this brain." }, { status: 401 });
   }
-
   const response = NextResponse.json({ authenticated: true });
   response.cookies.set(tongAuthCookie());
   return response;

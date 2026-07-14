@@ -16,6 +16,11 @@ export async function POST(request: Request) {
   if (!isTongClientAuthorized(request)) {
     return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
   }
-  const body = (await request.json()) as { assistantName?: string; dailySyncEnabled?: boolean };
+  const body = (await request.json()) as {
+    assistantName?: string;
+    dailySyncEnabled?: boolean;
+    selfLearningEnabled?: boolean;
+    forcedLearningEnabled?: boolean;
+  };
   return NextResponse.json({ settings: await saveClientSettings(body) });
 }

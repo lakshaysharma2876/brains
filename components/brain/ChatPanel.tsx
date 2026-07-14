@@ -11,6 +11,7 @@ export function ChatPanel({
   onExpandedChange,
   pending,
   historyCount,
+  learningNotice,
   onOpenHistory,
   onOpenApiKey,
   onSubmit,
@@ -22,6 +23,7 @@ export function ChatPanel({
   onExpandedChange: (expanded: boolean) => void;
   pending: boolean;
   historyCount: number;
+  learningNotice: string;
   onOpenHistory: () => void;
   onOpenApiKey: () => void;
   onSubmit: (question: string) => void;
@@ -44,7 +46,7 @@ export function ChatPanel({
       <div className="brain-chat-header flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Sparkles className="h-4 w-4 text-amber" />
+            <Sparkles className="h-4 w-4 text-bio" />
             {assistantName}
           </div>
           <div className="text-[11px] text-muted">Private memory assistant</div>
@@ -78,7 +80,7 @@ export function ChatPanel({
 
   <button
     aria-label={expanded ? "Collapse chat" : "Expand chat"}
-    className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+    className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-bio/50 hover:text-mist"
     onClick={() => onExpandedChange(!expanded)}
     type="button"
   >
@@ -104,6 +106,11 @@ export function ChatPanel({
       </div>
 
       <div className="brain-chat-messages thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
+        {learningNotice ? (
+          <div className="rounded-md border border-bio/30 bg-bio/[0.06] px-3 py-2 text-xs text-bio">
+            {learningNotice}
+          </div>
+        ) : null}
         {messages.map((message) => (
           <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}
@@ -124,8 +131,8 @@ export function ChatPanel({
         <input
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
-          placeholder="Ask about indexed email memory..."
-          className="min-w-0 flex-1 rounded-md border border-line bg-black/30 px-3 text-sm text-mist outline-none focus:border-cyan/60"
+          placeholder={`Ask ${assistantName} about your indexed memory...`}
+          className="min-w-0 flex-1 rounded-md border border-line bg-black/30 px-3 text-sm text-mist outline-none focus:border-bio/60"
           disabled={pending}
         />
         <button

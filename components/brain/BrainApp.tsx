@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -22,6 +21,7 @@ import {
   X
 } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
+import { BrainHQMark } from "./BrainHQBrand";
 import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -33,6 +33,13 @@ import type { BrainState, ChatMessage, NodeDetail, QueryResponse } from "./types
 import {ApiKeyModal} from "./ApiKeyModal";
 import { NeuralGraphModal } from "./NeuralGraphModal";
 import { useKnowledgeGraphStore } from "@/lib/client/knowledge-graph-store";
+import {
+  createGraphNodeFallbackDetail,
+  filterGraphWithSourceTrail,
+  resolveGraphPresentation,
+  shouldApplyBrainQueryResponse,
+  shouldApplyKnowledgeGraphResponse
+} from "./graph-visualization";
 
 const BrainGraph = dynamic(() => import("./BrainGraph").then((module) => module.BrainGraph), {
   ssr: false,
@@ -137,11 +144,24 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [chatHistoryError, setChatHistoryError] = useState("");
+  const [learningNotice, setLearningNotice] = useState("");
+  const [lastQueryHadKnowledgeGraph, setLastQueryHadKnowledgeGraph] = useState(false);
   const clientMode = mode === "client";
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const [neuralGraphOpen, setNeuralGraphOpen] = useState(false);
   const welcomeMessage = useMemo(() => (state ? createWelcomeMessage(state, clientMode, assistantName) : initialMessages[0]), [assistantName, clientMode, state]);
   const restoredClientStateRef = useRef(false);
+  const restoredChatSessionRef = useRef(false);
+  const simulationThemeRef = useRef<SimulationThemeId>(simulationTheme);
+  const simulationThemeVersionRef = useRef(0);
+  const brainRequestVersionRef = useRef(0);
+  const updateSimulationTheme = useCallback((nextTheme: SimulationThemeId) => {
+    if (simulationThemeRef.current !== nextTheme) {
+      simulationThemeRef.current = nextTheme;
+      simulationThemeVersionRef.current += 1;
+    }
+    setSimulationTheme(nextTheme);
+  }, []);
 
   const loadChatSessions = useCallback(async () => {
     setChatHistoryLoading(true);
@@ -162,6 +182,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
 
   const loadChatSession = useCallback(
     async (sessionId: string, options: { closePanel?: boolean } = {}) => {
+      const requestVersion = ++brainRequestVersionRef.current;
+      setQueryPending(false);
       setChatHistoryLoading(true);
       setChatHistoryError("");
       try {
@@ -170,18 +192,27 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         if (!response.ok || !json?.messages) {
           throw new Error(json?.error ?? "Could not load this chat.");
         }
+        if (!shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+          return;
+        }
         setChatSessionId(sessionId);
         setMessages(json.messages.length ? json.messages.map((message) => ({ ...message, id: message.id || crypto.randomUUID() })) : [welcomeMessage]);
         setSelectedNodeId(null);
         setNodeDetail(null);
         setActiveNodeIds([]);
+        setLastQueryHadKnowledgeGraph(false);
+        useKnowledgeGraphStore.getState().clear();
         if (options.closePanel !== false) {
           setChatHistoryOpen(false);
         }
       } catch (error) {
-        setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
+        if (shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+          setChatHistoryError(error instanceof Error ? error.message : "Could not load this chat.");
+        }
       } finally {
-        setChatHistoryLoading(false);
+        if (shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+          setChatHistoryLoading(false);
+        }
       }
     },
     [welcomeMessage]
@@ -202,7 +233,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     }
     const savedSimulationTheme = window.localStorage.getItem(clientStorageKey("simulation-theme"));
     if (isSimulationThemeId(savedSimulationTheme)) {
-      setSimulationTheme(savedSimulationTheme);
+      updateSimulationTheme(savedSimulationTheme);
     }
     const savedVisualNodes = window.localStorage.getItem(clientStorageKey("visual-nodes-visible"));
     if (savedVisualNodes === "false") {
@@ -218,7 +249,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     if (clientMode) {
       void loadChatSessions();
     }
-  }, [clientMode, loadChatSession, loadChatSessions]);
+  }, [clientMode, loadChatSession, loadChatSessions, updateSimulationTheme]);
 
   useEffect(() => {
     if (!clientMode) {
@@ -251,10 +282,30 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }, [simulationTheme]);
 
   useEffect(() => {
+    simulationThemeRef.current = simulationTheme;
+    if (simulationTheme !== "knowledge-graph-workflow") {
+      setLastQueryHadKnowledgeGraph(false);
+      useKnowledgeGraphStore.getState().clear();
+    }
+  }, [simulationTheme]);
+
+  useEffect(() => {
     if (clientMode) {
       window.localStorage.setItem(clientStorageKey("assistant-name"), assistantName);
     }
   }, [assistantName, clientMode]);
+
+  useEffect(() => {
+    if (!clientMode || restoredChatSessionRef.current || chatSessions.length === 0) {
+      return;
+    }
+    const savedChatSessionId = window.localStorage.getItem(clientStorageKey("chat-session-id"));
+    if (savedChatSessionId) {
+      return;
+    }
+    restoredChatSessionRef.current = true;
+    void loadChatSession(chatSessions[0].id, { closePanel: false });
+  }, [chatSessions, clientMode, loadChatSession]);
 
   useEffect(() => {
     window.localStorage.setItem(clientStorageKey("visual-nodes-visible"), String(visualNodesVisible));
@@ -300,25 +351,44 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const visibleGraph = useMemo(() => filterGraph(state?.graph ?? null, clusterFilter), [clusterFilter, state?.graph]);
   const visibleActiveNodeIds = useMemo(() => filterActiveNodeIds(activeNodeIds, visibleGraph), [activeNodeIds, visibleGraph]);
   const clusterColors = useMemo(() => createClusterColorMap(state?.graph.clusters ?? [], simulationTheme), [simulationTheme, state?.graph.clusters]);
+  const graphPresentation = resolveGraphPresentation(simulationTheme, lastQueryHadKnowledgeGraph);
 
-  async function refreshState() {
+  async function refreshState(requestVersion?: number) {
     const response = await fetch("/api/brain/state", { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`Failed to load brain state: ${response.status}`);
     }
-    setState((await response.json()) as BrainState);
+    const nextState = (await response.json()) as BrainState;
+    if (
+      requestVersion === undefined ||
+      shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)
+    ) {
+      setState(nextState);
+    }
   }
 
   async function handleQuery(question: string) {
+    const requestVersion = ++brainRequestVersionRef.current;
+    setChatHistoryLoading(false);
+    const requestedSimulationTheme = simulationTheme;
+    const requestedThemeVersion = simulationThemeVersionRef.current;
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: question
     };
-    const previewNodeIds = pickPreviewNodeIds(question, state?.graph ?? null, clusterFilter);
     setMessages((current) => [...current, userMessage]);
-    setActiveNodeIds(previewNodeIds);
+    setClusterFilter("all");
+    setSelectedNodeId(null);
+    setNodeDetail(null);
+    setActiveNodeIds([]);
     setQueryPending(true);
+    if (requestedSimulationTheme === "knowledge-graph-workflow") {
+      setLastQueryHadKnowledgeGraph(false);
+      const store = useKnowledgeGraphStore.getState();
+      store.clear();
+      store.setLoading(true);
+    }
 
     try {
       const response = await fetch("/api/brain/query", {
@@ -328,7 +398,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           question,
           model: selectedModel,
           sessionId: chatSessionId,
-          simulationTheme: simulationTheme,
+          simulationTheme: requestedSimulationTheme,
           history: messages.slice(-40).map((message) => ({
             role: message.role,
             content: message.content
@@ -339,18 +409,44 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         throw new Error(`Query failed: ${response.status}`);
       }
       const json = (await response.json()) as QueryResponse;
+      if (!shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+        return;
+      }
       if (json.sessionId) {
         setChatSessionId(json.sessionId);
       }
+      setLearningNotice(
+        json.chatPersistenceWarning ??
+          (json.learning
+          ? json.learning.mode === "forced"
+            ? "Saved to long-term memory."
+            : "A preference was saved to long-term memory."
+          : "")
+      );
       if (clientMode) {
         void loadChatSessions();
       }
       
-      if (simulationTheme === "knowledge-graph-workflow" && json.knowledgeGraph) {
-        useKnowledgeGraphStore.getState().setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
+      if (
+        shouldApplyKnowledgeGraphResponse(
+          requestedSimulationTheme,
+          requestedThemeVersion,
+          simulationThemeRef.current,
+          simulationThemeVersionRef.current
+        )
+      ) {
+        const store = useKnowledgeGraphStore.getState();
+        if (json.knowledgeGraph?.nodes.length) {
+          setLastQueryHadKnowledgeGraph(true);
+          store.setGraph(json.knowledgeGraph.nodes, json.knowledgeGraph.edges);
+        } else {
+          setLastQueryHadKnowledgeGraph(false);
+          store.clear();
+        }
+        store.setLoading(false);
       }
 
-      setActiveNodeIds(json.activatedNodeIds.length ? json.activatedNodeIds : previewNodeIds);
+      setActiveNodeIds(json.activatedNodeIds);
       setState((current) => (current ? { ...current, graph: json.graph } : current));
       setMessages((current) => [
         ...current,
@@ -363,11 +459,25 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         }
       ]);
 
-      const firstNodeId = json.activatedNodeIds[0] ?? previewNodeIds[0];
+      const firstNodeId = json.activatedNodeIds[0];
       if (firstNodeId) {
-        await handleSelectNode(firstNodeId);
+        await handleSelectNode(firstNodeId, json.graph, requestVersion);
       }
     } catch (error) {
+      if (!shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+        return;
+      }
+      if (
+        shouldApplyKnowledgeGraphResponse(
+          requestedSimulationTheme,
+          requestedThemeVersion,
+          simulationThemeRef.current,
+          simulationThemeVersionRef.current
+        )
+      ) {
+        setLastQueryHadKnowledgeGraph(false);
+        useKnowledgeGraphStore.getState().clear();
+      }
       setMessages((current) => [
         ...current,
         {
@@ -377,28 +487,59 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
         }
       ]);
     } finally {
-      setQueryPending(false);
+      if (shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)) {
+        setQueryPending(false);
+      }
     }
   }
 
-  async function handleSelectNode(nodeId: string) {
+  async function handleSelectNode(
+    nodeId: string,
+    fallbackGraph: SemanticGraph | ActivatedGraph | null = state?.graph ?? null,
+    requestVersion?: number
+  ) {
     setSelectedNodeId(nodeId);
     const response = await fetch(`/api/brain/node/${encodeURIComponent(nodeId)}`, { cache: "no-store" });
+    if (
+      requestVersion !== undefined &&
+      !shouldApplyBrainQueryResponse(requestVersion, brainRequestVersionRef.current)
+    ) {
+      return;
+    }
     if (response.ok) {
       setNodeDetail((await response.json()) as NodeDetail);
     } else {
-      setNodeDetail(null);
+      setNodeDetail(fallbackGraph ? createGraphNodeFallbackDetail(fallbackGraph, nodeId) : null);
     }
   }
 
   async function handleNewChat() {
+    const requestVersion = ++brainRequestVersionRef.current;
+    setQueryPending(false);
+    setChatHistoryLoading(false);
     setMessages([welcomeMessage]);
-    setChatSessionId(null);
-    window.localStorage.removeItem(clientStorageKey("chat-session-id"));
     setSelectedNodeId(null);
     setNodeDetail(null);
     setActiveNodeIds([]);
-    await refreshState();
+    setLastQueryHadKnowledgeGraph(false);
+    useKnowledgeGraphStore.getState().clear();
+    let nextSessionId = `chat-${crypto.randomUUID()}`;
+    try {
+      const response = await fetch("/api/client/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: nextSessionId })
+      });
+      const json = (await response.json().catch(() => null)) as { session?: { id: string }; error?: string } | null;
+      if (response.ok && json?.session?.id) {
+        nextSessionId = json.session.id;
+      }
+    } catch {
+      // Fall back to a client-generated session id if the API is unavailable.
+    }
+    setChatSessionId(nextSessionId);
+    window.localStorage.setItem(clientStorageKey("chat-session-id"), nextSessionId);
+    await refreshState(requestVersion);
     if (clientMode) {
       void loadChatSessions();
     }
@@ -468,8 +609,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber/45 bg-black shadow-[0_0_18px_rgba(255,168,43,0.18)]">
-            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={36} height={36} className="h-full w-full object-cover" priority />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d7ff45] shadow-[0_0_18px_rgba(215,255,69,0.18)]">
+            <BrainHQMark tone="ink" className="h-5 w-5 [&_i]:bg-black" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">BrainHQ</div>
@@ -537,7 +678,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             aria-label="Simulation theme"
             className="h-8 w-[124px] rounded-md border border-line bg-panel px-2 text-xs text-mist outline-none sm:w-[166px]"
             value={simulationTheme}
-            onChange={(event) => setSimulationTheme(event.target.value as SimulationThemeId)}
+            onChange={(event) => updateSimulationTheme(event.target.value as SimulationThemeId)}
           >
             {SIMULATION_THEMES.map((theme) => (
               <option key={theme.id} value={theme.id}>
@@ -620,9 +761,10 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
                 </div>
               </div>
             ) : null}
-            {simulationTheme === "knowledge-graph-workflow" ? (
+            {graphPresentation === "knowledge-graph" ? (
               <KnowledgeGraphScene 
                 processing={queryPending}
+                hasGraphData={lastQueryHadKnowledgeGraph}
                 themeMode={themeMode}
               />
             ) : (
@@ -632,7 +774,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
                 selectedNodeId={selectedNodeId}
                 processing={queryPending}
                 themeMode={themeMode}
-                simulationTheme={simulationTheme}
+                simulationTheme={simulationTheme === "knowledge-graph-workflow" ? "fluid-light" : simulationTheme}
                 clusterColors={clusterColors}
                 onSelectNode={(nodeId) => void handleSelectNode(nodeId)}
               />
@@ -649,6 +791,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             onOpenApiKey={() => setApiKeyOpen(true)}
             pending={queryPending}
             historyCount={chatSessions.length}
+            learningNotice={learningNotice}
             onOpenHistory={() => void openChatHistory()}
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}
@@ -985,28 +1128,7 @@ function createWelcomeMessage(state: BrainState, clientMode: boolean, assistantN
 }
 
 function filterGraph(graph: SemanticGraph | ActivatedGraph | null, clusterId: string): SemanticGraph | ActivatedGraph | null {
-  if (!graph || clusterId === "all") {
-    return graph;
-  }
-  const nodes = graph.nodes.filter((node) => node.clusterId === clusterId);
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  const queryNode = hasQueryNode(graph) ? graph.queryNode : undefined;
-  const edges = graph.edges.filter((edge) => {
-    const sourceVisible = nodeIds.has(edge.source) || edge.source === queryNode?.id;
-    const targetVisible = nodeIds.has(edge.target) || edge.target === queryNode?.id;
-    return sourceVisible && targetVisible;
-  });
-  const clusters = graph.clusters.filter((cluster) => cluster.id === clusterId);
-  if (hasQueryNode(graph)) {
-    return {
-      ...graph,
-      nodes,
-      edges,
-      clusters,
-      activeNodeIds: graph.activeNodeIds.filter((nodeId) => nodeIds.has(nodeId))
-    };
-  }
-  return { ...graph, nodes, edges, clusters };
+  return filterGraphWithSourceTrail(graph, clusterId);
 }
 
 function filterActiveNodeIds(activeNodeIds: string[], graph: SemanticGraph | ActivatedGraph | null): string[] {
@@ -1015,29 +1137,6 @@ function filterActiveNodeIds(activeNodeIds: string[], graph: SemanticGraph | Act
   }
   const visibleIds = new Set(graph.nodes.map((node) => node.id));
   return activeNodeIds.filter((nodeId) => visibleIds.has(nodeId));
-}
-
-function pickPreviewNodeIds(question: string, graph: SemanticGraph | ActivatedGraph | null, clusterFilter: string): string[] {
-  if (!graph) {
-    return [];
-  }
-  const tokens = question
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 2);
-  const nodes = graph.nodes.filter((node) => clusterFilter === "all" || node.clusterId === clusterFilter);
-  const scored = nodes
-    .map((node) => {
-      const haystack = `${node.label} ${node.clusterId} ${node.sourceName ?? ""} ${String(node.metadata.text ?? "")} ${String(node.metadata.tags ?? "")}`.toLowerCase();
-      const lexicalScore = tokens.reduce((score, token) => score + (haystack.includes(token) ? 1 : 0), 0);
-      return { node, score: lexicalScore * 1000 + node.importance };
-    })
-    .sort((left, right) => right.score - left.score);
-  return scored.slice(0, 18).map(({ node }) => node.id);
-}
-
-function hasQueryNode(graph: SemanticGraph | ActivatedGraph): graph is ActivatedGraph {
-  return "queryNode" in graph && Boolean(graph.queryNode);
 }
 
 const SIMULATION_CLUSTER_COLORS: Record<SimulationThemeId, readonly string[]> = {
@@ -1079,11 +1178,13 @@ function readChatPricing(state: BrainState | null): Array<[string, { inputPerMil
 }
 
 function formatBytes(bytes: number): string {
-  if (bytes >= 1_000_000_000) {
-    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  if (bytes <= 0) return "0 B";
+  if (bytes >= 1024 ** 3) {
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   }
-  if (bytes >= 1_000_000) {
-    return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  if (bytes >= 1024 ** 2) {
+    return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   }
-  return `${bytes} B`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
 }

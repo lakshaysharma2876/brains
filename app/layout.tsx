@@ -5,9 +5,16 @@ const clientName = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || process.env.BR
 
 export const metadata: Metadata = {
   title: `BrainHQ | ${clientName}`,
-  description: `BrainHQ private AI memory and source-backed knowledge graph for ${clientName}.`
+  description: `BrainHQ private AI memory and source-backed knowledge graph for ${clientName}.`,
+  icons: {
+    icon: "/favicon.ico",
+    shortcut: "/favicon.ico",
+    apple: "/apple-touch-icon.png"
+  }
 };
 
+
+//
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
