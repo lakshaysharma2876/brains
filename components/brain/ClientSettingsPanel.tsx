@@ -79,6 +79,20 @@ type ConnectorResource = {
   count?: number;
 };
 
+type GmailImportScope = {
+  mode: "recent" | "range" | "all";
+  startDate?: string;
+  endDate?: string;
+  keepSynced: boolean;
+};
+
+type GmailImportEstimate = {
+  messageCount: number;
+  estimatedBytes: number;
+  scope: GmailImportScope;
+  note: string;
+};
+
 type ResourcesResponse = {
   resources: ConnectorResource[];
   selection: {
@@ -203,6 +217,9 @@ export function ClientSettingsPanel({
     loading: boolean;
     saving: boolean;
     error?: string;
+    gmailScope?: GmailImportScope;
+    gmailEstimate?: GmailImportEstimate;
+    estimatingGmail?: boolean;
   } | null>(null);
 
   const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
@@ -398,7 +415,8 @@ export function ClientSettingsPanel({
       mode: selectedAccount.selectionMode ?? "all",
       selectedIds: [],
       loading: true,
-      saving: false
+      saving: false,
+      ...(connector.id === "gmail" ? { gmailScope: { mode: "recent" as const, keepSynced: true } } : {})
     });
     try {
       const response = await fetch(`/api/client/connectors/${connector.id}/resources?connectionId=${encodeURIComponent(selectedAccount.id)}`, { cache: "no-store" });
@@ -450,8 +468,9 @@ export function ClientSettingsPanel({
           body: JSON.stringify({
             mode: resourcePicker.mode,
             resourceIds: resourcePicker.mode === "selected" ? resourcePicker.selectedIds : [],
-            resourceSnapshot: resourcePicker.mode === "selected" ? selectedResources : []
-          })
+            resourceSnapshot: resourcePicker.mode === "selected" ? selectedResources : [],
+          ...(resourcePicker.connector.id === "gmail" ? { gmailScope: resourcePicker.gmailScope } : {})
+        })
         }
       );
       const json = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -474,6 +493,24 @@ export function ClientSettingsPanel({
       setResourcePicker((current) => (current ? { ...current, saving: false, error: errorText } : current));
       setSourceNotices((current) => ({ ...current, [noticeKey(resourcePicker.connector.id, resourcePicker.account?.id)]: { tone: "error", text: errorText } }));
       setMessage(errorText);
+    }
+  }
+
+  async function estimateGmailSelection() {
+    if (!resourcePicker?.account || resourcePicker.connector.id !== "gmail" || !resourcePicker.gmailScope) return;
+    setResourcePicker({ ...resourcePicker, estimatingGmail: true });
+    try {
+      const response = await fetch("/api/client/connectors/gmail/estimate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ connectionId: resourcePicker.account.id, scope: resourcePicker.gmailScope })
+      });
+      const json = (await response.json().catch(() => null)) as { estimate?: GmailImportEstimate; error?: string } | null;
+      if (!response.ok || !json?.estimate) throw new Error(json?.error ?? "Could not estimate Gmail storage.");
+      setResourcePicker((current) => current ? { ...current, gmailEstimate: json.estimate, estimatingGmail: false } : current);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Could not estimate Gmail storage.";
+      setResourcePicker((current) => current ? { ...current, estimatingGmail: false, error: text } : current);
     }
   }
 
@@ -857,6 +894,41 @@ export function ClientSettingsPanel({
                       <span className="mt-1 block">Use this for tighter control.</span>
                     </button>
                   </div>
+
+                  {resourcePicker.connector.id === "gmail" && resourcePicker.gmailScope ? (
+                    <div className="mt-4 rounded-md border border-amber/25 bg-black/20 p-3">
+                      <div className="text-xs font-semibold text-mist">Gmail import window</div>
+                      <div className="mt-1 text-xs leading-5 text-muted">Choose the first import, review the storage estimate, then keep new email syncing automatically.</div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                        {([
+                          ["recent", "Last 90 days"],
+                          ["range", "Date range"],
+                          ["all", "Whole mailbox"]
+                        ] as const).map(([mode, label]) => (
+                          <button
+                            className={["rounded-md border px-3 py-2 text-left text-xs", resourcePicker.gmailScope?.mode === mode ? "border-amber/55 bg-amber/15 text-mist" : "border-line text-muted hover:text-mist"].join(" ")}
+                            key={mode}
+                            onClick={() => setResourcePicker({ ...resourcePicker, gmailScope: { ...resourcePicker.gmailScope!, mode }, gmailEstimate: undefined })}
+                            type="button"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {resourcePicker.gmailScope.mode === "range" ? (
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <label className="text-xs text-muted">From<input className="mt-1 h-10 w-full rounded-md border border-line bg-black/25 px-3 text-sm text-mist" onChange={(event) => setResourcePicker({ ...resourcePicker, gmailScope: { ...resourcePicker.gmailScope!, startDate: event.target.value }, gmailEstimate: undefined })} type="date" value={resourcePicker.gmailScope.startDate ?? ""} /></label>
+                          <label className="text-xs text-muted">Until<input className="mt-1 h-10 w-full rounded-md border border-line bg-black/25 px-3 text-sm text-mist" onChange={(event) => setResourcePicker({ ...resourcePicker, gmailScope: { ...resourcePicker.gmailScope!, endDate: event.target.value }, gmailEstimate: undefined })} type="date" value={resourcePicker.gmailScope.endDate ?? ""} /></label>
+                        </div>
+                      ) : null}
+                      <label className="mt-3 flex items-center gap-2 text-xs text-muted"><input checked={resourcePicker.gmailScope.keepSynced} className="h-4 w-4 accent-[rgb(var(--color-amber))]" onChange={(event) => setResourcePicker({ ...resourcePicker, gmailScope: { ...resourcePicker.gmailScope!, keepSynced: event.target.checked } })} type="checkbox" /> Keep training on new email every day</label>
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <button className="h-9 rounded-md border border-amber/45 px-3 text-xs font-semibold text-amber disabled:opacity-50" disabled={resourcePicker.estimatingGmail} onClick={() => void estimateGmailSelection()} type="button">{resourcePicker.estimatingGmail ? "Analyzing…" : "Analyze storage"}</button>
+                        {resourcePicker.gmailEstimate ? <span className="text-xs text-mist">~{resourcePicker.gmailEstimate.messageCount.toLocaleString()} messages · {formatBytes(resourcePicker.gmailEstimate.estimatedBytes)} estimated</span> : null}
+                      </div>
+                      {resourcePicker.gmailEstimate ? <p className="mt-2 text-[11px] leading-4 text-muted">{resourcePicker.gmailEstimate.note}</p> : null}
+                    </div>
+                  ) : null}
 
                   <div className="mt-4 rounded-md border border-line bg-black/15 p-3">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

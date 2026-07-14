@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isTongClientAuthorized } from "@/lib/server/client-auth";
-import { isClientConnectorId, publicConnectorStatuses, saveConnectorSelection } from "@/lib/server/client-os";
+import { isClientConnectorId, publicConnectorStatuses, saveConnectorSelection, type GmailImportScope } from "@/lib/server/client-os";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +20,7 @@ export async function POST(request: Request, context: { params: Promise<{ connec
       mode?: "all" | "selected";
       resourceIds?: string[];
       resourceSnapshot?: Array<{ id: string; label: string; type: string; description?: string; parentId?: string; count?: number }>;
+      gmailScope?: GmailImportScope;
     };
     const connection = await saveConnectorSelection(connector, {
       connectionId,
@@ -36,7 +37,8 @@ export async function POST(request: Request, context: { params: Promise<{ connec
               parentId: resource.parentId,
               count: resource.count
             }))
-        : []
+        : [],
+      gmailScope: connector === "gmail" ? body.gmailScope : undefined
     });
     const status = publicConnectorStatuses([connection]).find((candidate) => candidate.id === connector);
     return NextResponse.json({ connector: status });
