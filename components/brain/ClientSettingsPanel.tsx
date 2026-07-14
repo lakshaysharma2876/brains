@@ -634,7 +634,7 @@ export function ClientSettingsPanel({
       if (!response.ok || json?.error) {
         throw new Error(json?.error ?? "Could not request the storage plan.");
       }
-      setUploadMessage("Storage request sent to Misty. It will be reviewed in BrainHQ.");
+      setUploadMessage("Upgrade request sent. BrainHQ will activate the new storage plan after checkout.");
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : "Could not request the storage plan.");
     } finally {
@@ -1188,7 +1188,7 @@ function StorageTrainingPanel({
                 onClick={() => onRequestPlan(plan.planId)}
                 type="button"
               >
-                {plan.current ? "Current" : upgradePendingPlan === plan.planId ? "Sending..." : "Request"}
+                {plan.current ? "Current" : upgradePendingPlan === plan.planId ? "Sending..." : "Upgrade"}
               </button>
             </div>
           ))}

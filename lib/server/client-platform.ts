@@ -3,6 +3,7 @@ import { getAssistantFallbackName, getClientId, getClientName, TONG_CLIENT_ID } 
 
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
+const FREE_STORAGE_BYTES = 100 * 1024 * 1024;
 const DEFAULT_STORAGE_BUCKET = "brainhq-intake";
 const TONG_DEPLOYMENT_URL = "https://tong.brainhq.zip";
 const TONG_INITIAL_USED_BYTES = Math.round(30.5 * GIB);
@@ -39,6 +40,7 @@ type BrainHqClientRow = {
   total_uploaded_bytes: number | string | null;
   deployment_url: string | null;
   status: string | null;
+  metadata?: Record<string, unknown> | null;
 };
 
 type TrainingJobRow = {
@@ -170,7 +172,7 @@ export type ClientSignedUpload = {
 
 export async function getClientBillingStatus(): Promise<ClientBillingStatus> {
   if (!isTongClient()) {
-    return s3BillingStatus();
+    return (await loadControlPlaneBillingStatus()) ?? (await s3BillingStatus());
   }
   const config = getSupabaseConfig();
   if (!config) {
@@ -644,15 +646,25 @@ function brainHqParentUrl(): string {
 }
 
 export async function recordStorageUpgradeRequest(planId: string): Promise<ClientStoragePlan> {
-  const config = getSupabaseConfig();
-  if (!config) {
-    throw new Error("Supabase storage is not configured for upgrade requests.");
-  }
   const requestedPlan = tongPlans().find((plan) => plan.planId === planId);
   if (!requestedPlan) {
     throw new Error("Unknown storage plan.");
   }
-  await ensureTongClientStorage(config);
+  const controlPlanePlan = await requestControlPlaneStorageUpgrade(planId);
+  if (controlPlanePlan) return controlPlanePlan;
+
+  const config = getSupabaseConfig();
+  if (!config) {
+    throw new Error("BrainHQ could not connect to the billing service. Please try again shortly.");
+  }
+  // Public-client brains must never self-provision a paid/default storage
+  // plan just because the owner opens the upgrade panel. Their allocation is
+  // owned by the BrainHQ control plane until checkout succeeds.
+  if (isTongClient()) {
+    await ensureTongClientStorage(config);
+  } else {
+    await loadExistingClient(config);
+  }
   await supabaseRequest(
     "/rest/v1/brainhq_payments",
     {
@@ -821,7 +833,10 @@ function billingFromRows(client: BrainHqClientRow, allocation: StorageAllocation
 }
 
 function fallbackBillingStatus(): ClientBillingStatus {
-  const plan = currentTongPlan();
+  const isFree = !isTongClient();
+  const plan = isFree
+    ? { planId: "free", name: "Free Brain · 100 MB", quotaBytes: FREE_STORAGE_BYTES, monthlyPriceCents: 0, currency: "usd" as const, current: true }
+    : currentTongPlan();
   const usedBytes = initialUsedBytes();
   return {
     clientId: getClientId(),
@@ -837,10 +852,44 @@ function fallbackBillingStatus(): ClientBillingStatus {
     usedBytes,
     availableBytes: plan.quotaBytes - usedBytes,
     usagePercent: Math.round((usedBytes / plan.quotaBytes) * 1000) / 10,
-    setupPaid: getClientId() === "tong",
-    renewalLabel: "Monthly",
+    setupPaid: !isFree,
+    renewalLabel: isFree ? "Upgrade when you need more storage" : "Monthly",
     upgradePlans: tongPlans()
   };
+}
+
+async function loadControlPlaneBillingStatus(): Promise<ClientBillingStatus | null> {
+  const token = firstEnv("CLIENT_ADMIN_API_TOKEN", "BRAINHQ_CLIENT_SYNC_TOKEN");
+  if (!token) return null;
+  try {
+    const response = await fetch(`${brainHqParentUrl()}/api/client-os/billing?clientId=${encodeURIComponent(getClientId())}`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store"
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json().catch(() => null)) as { billing?: ClientBillingStatus } | null;
+    return payload?.billing && typeof payload.billing.storageQuotaBytes === "number" ? payload.billing : null;
+  } catch {
+    return null;
+  }
+}
+
+async function requestControlPlaneStorageUpgrade(planId: string): Promise<ClientStoragePlan | null> {
+  const token = firstEnv("CLIENT_ADMIN_API_TOKEN", "BRAINHQ_CLIENT_SYNC_TOKEN");
+  if (!token) return null;
+  try {
+    const response = await fetch(`${brainHqParentUrl()}/api/client-os/billing`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ clientId: getClientId(), planId }),
+      cache: "no-store"
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json().catch(() => null)) as { requestedPlan?: ClientStoragePlan } | null;
+    return payload?.requestedPlan ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function currentTongPlan(): ClientStoragePlan {
@@ -1060,7 +1109,7 @@ async function createS3ClientSignedUpload(input: { files: Array<{ name: string; 
     storagePrefix,
     totalBytes: files.reduce((sum, file) => sum + file.size, 0),
     files: signedFiles,
-    storage: s3BillingStatus()
+    storage: await getClientBillingStatus()
   };
 }
 
@@ -1266,7 +1315,7 @@ async function recordS3ClientTrainingUpload(input: {
         manifest
       }
     ),
-    storage: s3BillingStatus(),
+    storage: await getClientBillingStatus(),
     uploadDirectory: `s3://${getS3Config()?.bucket ?? "unknown"}/${input.storagePrefix}`
   };
 }
@@ -1372,8 +1421,60 @@ function isTongClient(): boolean {
   return getClientId() === TONG_CLIENT_ID;
 }
 
-function s3BillingStatus(): ClientBillingStatus {
-  return fallbackBillingStatus();
+async function s3BillingStatus(): Promise<ClientBillingStatus> {
+  const config = getSupabaseConfig();
+  if (!config) return fallbackBillingStatus();
+
+  try {
+    const client = await loadExistingClient(config);
+    const allocationRows = await supabaseRequest<StorageAllocationRow[]>(
+      `/rest/v1/brainhq_client_storage_allocations?client_id=eq.${encodeURIComponent(getClientId())}&storage_bucket=eq.${encodeURIComponent(config.bucket)}&select=id,client_id,storage_bucket,path_prefix,quota_bytes,used_bytes,status&limit=1`,
+      { method: "GET" },
+      config
+    );
+    const allocation = allocationRows[0];
+    const recordedQuotaBytes = Math.max(toNumber(allocation?.quota_bytes), toNumber(client.storage_quota_bytes));
+    const isFree = (client.metadata?.accessTier === "free" || recordedQuotaBytes <= FREE_STORAGE_BYTES)
+      && client.metadata?.setupPaid !== true
+      && client.metadata?.gifted !== true;
+    const quotaBytes = Math.max(0, recordedQuotaBytes || (isFree ? FREE_STORAGE_BYTES : 0));
+    const usedBytes = Math.max(0, toNumber(allocation?.used_bytes), toNumber(client.total_uploaded_bytes));
+    const currentPlan = currentTongPlan();
+    const planName = isFree ? "Free Brain · 100 MB" : currentPlan.name;
+    const monthlyPriceCents = isFree ? 0 : currentPlan.monthlyPriceCents;
+
+    return {
+      clientId: getClientId(),
+      clientName: client.name || getClientName(),
+      assistantName: client.assistant_name || getAssistantFallbackName(),
+      deploymentUrl: client.deployment_url ?? defaultDeploymentUrl(),
+      status: allocation?.status === "active" || !allocation ? client.status ?? "live" : allocation.status,
+      planId: String(client.plan_id || (isFree ? "free" : currentPlan.planId)),
+      planName,
+      monthlyPriceCents,
+      currency: "usd",
+      storageQuotaBytes: quotaBytes,
+      usedBytes,
+      availableBytes: Math.max(0, quotaBytes - usedBytes),
+      usagePercent: quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0,
+      setupPaid: !isFree,
+      renewalLabel: isFree ? "Upgrade when you need more storage" : "Monthly",
+      upgradePlans: tongPlans().map((plan) => ({ ...plan, current: plan.planId === client.plan_id }))
+    };
+  } catch {
+    return fallbackBillingStatus();
+  }
+}
+
+async function loadExistingClient(config: SupabaseConfig): Promise<BrainHqClientRow> {
+  const rows = await supabaseRequest<BrainHqClientRow[]>(
+    `/rest/v1/brainhq_clients?id=eq.${encodeURIComponent(getClientId())}&select=id,name,assistant_name,plan_id,storage_quota_bytes,total_uploaded_bytes,deployment_url,status,metadata&limit=1`,
+    { method: "GET" },
+    config
+  );
+  const client = rows[0];
+  if (!client) throw new Error("BrainHQ client record was not found.");
+  return client;
 }
 
 function firstEnv(...keys: string[]): string | undefined {
