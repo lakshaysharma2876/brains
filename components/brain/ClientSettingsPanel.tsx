@@ -634,7 +634,7 @@ export function ClientSettingsPanel({
       if (!response.ok || json?.error) {
         throw new Error(json?.error ?? "Could not request the storage plan.");
       }
-      setUploadMessage("Upgrade request sent. BrainHQ will activate the new storage plan after checkout.");
+      setUploadMessage("Upgrade request sent. BrainHQ will send your checkout link before changing storage.");
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : "Could not request the storage plan.");
     } finally {
