@@ -27,8 +27,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Persistent chat is unavailable." }, { status: 503 });
   }
   const result = await store.query(body.question, model, chatMemory, body.simulationTheme);
+  let learning = null;
   try {
-    await rememberChatTurn({
+    learning = await rememberChatTurn({
       sessionId: chatMemory.sessionId,
       question: body.question,
       answer: result.answer,
@@ -38,5 +39,5 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Chat response could not be saved." }, { status: 503 });
   }
-  return NextResponse.json({ ...result, sessionId: chatMemory.sessionId });
+  return NextResponse.json({ ...result, sessionId: chatMemory.sessionId, learning });
 }

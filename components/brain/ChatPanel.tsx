@@ -11,6 +11,7 @@ export function ChatPanel({
   onExpandedChange,
   pending,
   historyCount,
+  learningNotice,
   onOpenHistory,
   onOpenApiKey,
   onSubmit,
@@ -22,6 +23,7 @@ export function ChatPanel({
   onExpandedChange: (expanded: boolean) => void;
   pending: boolean;
   historyCount: number;
+  learningNotice: string;
   onOpenHistory: () => void;
   onOpenApiKey: () => void;
   onSubmit: (question: string) => void;
@@ -104,6 +106,11 @@ export function ChatPanel({
       </div>
 
       <div className="brain-chat-messages thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
+        {learningNotice ? (
+          <div className="rounded-md border border-bio/30 bg-bio/[0.06] px-3 py-2 text-xs text-bio">
+            {learningNotice}
+          </div>
+        ) : null}
         {messages.map((message) => (
           <MessageArticle key={message.id} assistantName={assistantName} message={message} />
         ))}

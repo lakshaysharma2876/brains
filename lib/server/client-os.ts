@@ -8,12 +8,14 @@
   export type ConnectorStatus = "connected" | "pending" | "error";
   export type ConnectorSyncStatus = "idle" | "queued" | "syncing" | "error";
 
-  export interface ClientOsSettings {
-    clientId: string;
-    assistantName: string;
-    dailySyncEnabled: boolean;
-    updatedAt: string;
-  }
+export interface ClientOsSettings {
+  clientId: string;
+  assistantName: string;
+  dailySyncEnabled: boolean;
+  selfLearningEnabled: boolean;
+  forcedLearningEnabled: boolean;
+  updatedAt: string;
+}
 
   export interface ClientSourceConnection {
     id?: string;
@@ -289,9 +291,11 @@
         client_id: string;
         assistant_name: string | null;
         daily_sync_enabled: boolean | null;
+        self_learning_enabled: boolean | null;
+        forced_learning_enabled: boolean | null;
         updated_at: string | null;
       }>>(
-        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,updated_at&limit=1`,
+        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,self_learning_enabled,forced_learning_enabled,updated_at&limit=1`,
         { method: "GET" },
         supabase
       );
@@ -301,6 +305,8 @@
           clientId: row.client_id,
           assistantName: normalizeAssistantName(row.assistant_name),
           dailySyncEnabled: row.daily_sync_enabled ?? true,
+          selfLearningEnabled: row.self_learning_enabled ?? false,
+          forcedLearningEnabled: row.forced_learning_enabled ?? true,
           updatedAt: row.updated_at ?? new Date().toISOString()
         };
       }
@@ -309,13 +315,20 @@
     return readLocalState().then((state) => state.settings);
   }
 
-  export async function saveClientSettings(input: { assistantName?: string; dailySyncEnabled?: boolean }): Promise<ClientOsSettings> {
+  export async function saveClientSettings(input: {
+    assistantName?: string;
+    dailySyncEnabled?: boolean;
+    selfLearningEnabled?: boolean;
+    forcedLearningEnabled?: boolean;
+  }): Promise<ClientOsSettings> {
     const current = await getClientSettings();
     const clientId = getClientId();
     const settings: ClientOsSettings = {
       clientId,
       assistantName: normalizeAssistantName(input.assistantName ?? current.assistantName),
       dailySyncEnabled: input.dailySyncEnabled ?? current.dailySyncEnabled,
+      selfLearningEnabled: input.selfLearningEnabled ?? current.selfLearningEnabled,
+      forcedLearningEnabled: input.forcedLearningEnabled ?? current.forcedLearningEnabled,
       updatedAt: new Date().toISOString()
     };
 
@@ -331,6 +344,8 @@
               client_id: settings.clientId,
               assistant_name: settings.assistantName,
               daily_sync_enabled: settings.dailySyncEnabled,
+              self_learning_enabled: settings.selfLearningEnabled,
+              forced_learning_enabled: settings.forcedLearningEnabled,
               updated_at: settings.updatedAt
             }
           ])
@@ -1950,6 +1965,8 @@
         clientId: getClientId(),
         assistantName: getAssistantFallbackName(),
         dailySyncEnabled: true,
+        selfLearningEnabled: false,
+        forcedLearningEnabled: true,
         updatedAt: new Date().toISOString()
       },
       connections: []

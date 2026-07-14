@@ -61,6 +61,7 @@ export interface QueryResponse {
   graph: ActivatedGraph;
   cost: CostEstimate;
   sessionId?: string;
+  learning?: { mode: "self" | "forced"; content: string } | null;
   knowledgeGraph?: { nodes: KGNode[]; edges: KGEdge[] };
 }
 

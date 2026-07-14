@@ -144,6 +144,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [chatHistoryError, setChatHistoryError] = useState("");
+  const [learningNotice, setLearningNotice] = useState("");
   const [lastQueryHadKnowledgeGraph, setLastQueryHadKnowledgeGraph] = useState(false);
   const clientMode = mode === "client";
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
@@ -414,6 +415,13 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       if (json.sessionId) {
         setChatSessionId(json.sessionId);
       }
+      setLearningNotice(
+        json.learning
+          ? json.learning.mode === "forced"
+            ? "Saved to long-term memory."
+            : "A preference was saved to long-term memory."
+          : ""
+      );
       if (clientMode) {
         void loadChatSessions();
       }
@@ -782,6 +790,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             onOpenApiKey={() => setApiKeyOpen(true)}
             pending={queryPending}
             historyCount={chatSessions.length}
+            learningNotice={learningNotice}
             onOpenHistory={() => void openChatHistory()}
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}

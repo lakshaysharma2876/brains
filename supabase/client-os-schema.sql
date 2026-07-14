@@ -4,8 +4,16 @@ create table if not exists public.client_os_settings (
   client_id text primary key,
   assistant_name text not null default 'Tony G',
   daily_sync_enabled boolean not null default true,
+  self_learning_enabled boolean not null default false,
+  forced_learning_enabled boolean not null default true,
   updated_at timestamptz not null default now()
 );
+
+alter table public.client_os_settings
+  add column if not exists self_learning_enabled boolean not null default false;
+
+alter table public.client_os_settings
+  add column if not exists forced_learning_enabled boolean not null default true;
 
 alter table public.client_os_settings enable row level security;
 

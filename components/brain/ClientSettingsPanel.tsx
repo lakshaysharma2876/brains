@@ -3,6 +3,7 @@
 import { FormEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BrainCircuit,
   CheckCircle2,
   Cloud,
   Clock,
@@ -60,6 +61,8 @@ type SettingsResponse = {
   settings: {
     assistantName: string;
     dailySyncEnabled: boolean;
+    selfLearningEnabled: boolean;
+    forcedLearningEnabled: boolean;
   };
 };
 
@@ -173,6 +176,10 @@ export function ClientSettingsPanel({
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [draftName, setDraftName] = useState(assistantName);
   const [dailySyncEnabled, setDailySyncEnabled] = useState(true);
+  const [selfLearningEnabled, setSelfLearningEnabled] = useState(false);
+  const [forcedLearningEnabled, setForcedLearningEnabled] = useState(true);
+  const [forcedMemory, setForcedMemory] = useState("");
+  const [savingMemory, setSavingMemory] = useState(false);
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
   const [billing, setBilling] = useState<ClientBillingStatus | null>(null);
   const [trainingJobs, setTrainingJobs] = useState<ClientTrainingJob[]>([]);
@@ -231,6 +238,8 @@ export function ClientSettingsPanel({
         }
         setDraftName(settingsJson.settings.assistantName);
         setDailySyncEnabled(settingsJson.settings.dailySyncEnabled);
+        setSelfLearningEnabled(settingsJson.settings.selfLearningEnabled);
+        setForcedLearningEnabled(settingsJson.settings.forcedLearningEnabled);
         setConnectors(connectorsJson.connectors);
         void refreshBillingAndJobs();
       } catch (error) {
@@ -276,7 +285,7 @@ export function ClientSettingsPanel({
       const response = await fetch("/api/client/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ assistantName: draftName, dailySyncEnabled })
+        body: JSON.stringify({ assistantName: draftName, dailySyncEnabled, selfLearningEnabled, forcedLearningEnabled })
       });
       if (!response.ok) {
         throw new Error("Settings could not be saved.");
@@ -284,12 +293,40 @@ export function ClientSettingsPanel({
       const json = (await response.json()) as SettingsResponse;
       setDraftName(json.settings.assistantName);
       setDailySyncEnabled(json.settings.dailySyncEnabled);
+      setSelfLearningEnabled(json.settings.selfLearningEnabled);
+      setForcedLearningEnabled(json.settings.forcedLearningEnabled);
       onAssistantNameChange(json.settings.assistantName);
       setMessage("Settings saved.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Settings could not be saved.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveForcedMemory() {
+    if (!forcedMemory.trim()) {
+      setMessage("Write what you want your brain to remember first.");
+      return;
+    }
+    setSavingMemory(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/client/memories", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: forcedMemory })
+      });
+      const json = (await response.json().catch(() => null)) as { error?: string; learning?: { content?: string } } | null;
+      if (!response.ok || json?.error) {
+        throw new Error(json?.error ?? "Could not save that memory.");
+      }
+      setForcedMemory("");
+      setMessage("Saved to long-term memory. Your brain will use it in future conversations.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save that memory.");
+    } finally {
+      setSavingMemory(false);
     }
   }
 
@@ -650,6 +687,63 @@ export function ClientSettingsPanel({
                 type="checkbox"
               />
             </label>
+            <div className="mt-4 rounded-md border border-line bg-white/[0.035] p-3">
+              <div className="flex items-start gap-3">
+                <BrainCircuit className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-mist">Learning add-ons</div>
+                  <div className="mt-1 text-xs leading-5 text-muted">Choose whether {assistantLabel} can retain helpful context. Never use this for passwords, API keys, payment details, or other secrets.</div>
+                </div>
+              </div>
+              <label className="mt-3 flex items-center justify-between gap-4 border-t border-line pt-3 text-sm">
+                <span>
+                  <span className="block font-medium text-mist">Self Learning</span>
+                  <span className="mt-1 block text-xs text-muted">Learns clear preferences and work context from conversation.</span>
+                </span>
+                <input
+                  checked={selfLearningEnabled}
+                  className="h-5 w-5 accent-[rgb(var(--color-amber))]"
+                  onChange={(event) => setSelfLearningEnabled(event.target.checked)}
+                  type="checkbox"
+                />
+              </label>
+              <label className="mt-3 flex items-center justify-between gap-4 border-t border-line pt-3 text-sm">
+                <span>
+                  <span className="block font-medium text-mist">Forced Learning</span>
+                  <span className="mt-1 block text-xs text-muted">Saves an explicit “remember this” instruction directly to long-term memory.</span>
+                </span>
+                <input
+                  checked={forcedLearningEnabled}
+                  className="h-5 w-5 accent-[rgb(var(--color-amber))]"
+                  onChange={(event) => setForcedLearningEnabled(event.target.checked)}
+                  type="checkbox"
+                />
+              </label>
+              <div className="mt-3 border-t border-line pt-3">
+                <label className="block text-xs font-medium uppercase tracking-[0.08em] text-muted" htmlFor="forced-memory">Teach {assistantLabel} directly</label>
+                <textarea
+                  className="mt-2 min-h-24 w-full resize-y rounded-md border border-line bg-black/35 px-3 py-2 text-sm text-mist outline-none placeholder:text-muted focus:border-amber/60 disabled:opacity-50"
+                  disabled={!forcedLearningEnabled || savingMemory}
+                  id="forced-memory"
+                  maxLength={500}
+                  onChange={(event) => setForcedMemory(event.target.value)}
+                  placeholder="Remember that I prefer concise weekly project summaries."
+                  value={forcedMemory}
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <span className="text-xs text-muted">You can also say “Remember that…” in chat.</span>
+                  <button
+                    className="flex h-9 shrink-0 items-center gap-2 rounded-md border border-amber/45 px-3 text-xs font-semibold text-amber hover:bg-amber/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={!forcedLearningEnabled || savingMemory || !forcedMemory.trim()}
+                    onClick={() => void saveForcedMemory()}
+                    type="button"
+                  >
+                    {savingMemory ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Remember this
+                  </button>
+                </div>
+              </div>
+            </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button className="flex h-9 items-center gap-2 rounded-md bg-amber px-3 text-xs font-semibold text-black" disabled={saving}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
