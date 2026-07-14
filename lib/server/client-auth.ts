@@ -4,10 +4,22 @@ const AUTH_COOKIE = "brainhq_client_mfa";
 
 export function isTongClientAuthorized(request: Request) {
   const token = readCookie(request, AUTH_COOKIE);
-  const expected = createClientAuthToken();
-  const actual = Buffer.from(token || "");
-  const target = Buffer.from(expected);
-  return actual.length === target.length && timingSafeEqual(actual, target);
+  return matchesToken(token, createClientAuthToken("mfa")) ||
+    (legacyPassphraseAccessEnabled() && matchesToken(token, createClientAuthToken("legacy")));
+}
+
+/**
+ * Old standalone brain deployments were protected with a server-only phrase
+ * before per-client MFA was added. Keep that access path only while the
+ * deployment has not yet been configured for MFA.
+ */
+export function legacyPassphraseAccessEnabled() {
+  return !clientMfaConfigured() && Boolean(legacyPassphrase());
+}
+
+export function verifyLegacyClientPassphrase(passphrase: string) {
+  const expected = legacyPassphrase();
+  return legacyPassphraseAccessEnabled() && matchesToken(passphrase, expected);
 }
 
 export async function verifyClientMfaAccessToken(accessToken: string) {
@@ -28,10 +40,10 @@ export async function verifyClientMfaAccessToken(accessToken: string) {
   return readJwtClaim(accessToken, "aal") === "aal2";
 }
 
-export function tongAuthCookie() {
+export function tongAuthCookie(mode: "mfa" | "legacy" = "mfa") {
   return {
     name: AUTH_COOKIE,
-    value: createClientAuthToken(),
+    value: createClientAuthToken(mode),
     httpOnly: true,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
@@ -44,16 +56,34 @@ export function clearTongAuthCookie() {
   return { name: AUTH_COOKIE, value: "", httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 };
 }
 
-function createClientAuthToken() {
-  const secret = process.env.BRAINHQ_CLIENT_AUTH_SECRET || process.env.CLIENT_OS_ADMIN_TOKEN || "missing-client-auth-secret";
+function createClientAuthToken(mode: "mfa" | "legacy" = "mfa") {
+  const secret = mode === "legacy"
+    ? legacyPassphrase() || "missing-legacy-client-passphrase"
+    : process.env.BRAINHQ_CLIENT_AUTH_SECRET || process.env.CLIENT_OS_ADMIN_TOKEN || "missing-client-auth-secret";
   const clientId = process.env.BRAINHQ_CLIENT_ID || "unknown-client";
   const email = process.env.BRAINHQ_CLIENT_EMAIL || "unknown-email";
-  return createHmac("sha256", secret).update(`mfa:${clientId}:${email}`).digest("hex");
+  return createHmac("sha256", secret).update(`${mode}:${clientId}:${email}`).digest("hex");
 }
 
 // Kept as a compatibility export for existing server-route tests and callers.
 export function createTongAuthToken() {
   return createClientAuthToken();
+}
+
+function clientMfaConfigured() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  return Boolean(url && key && process.env.BRAINHQ_CLIENT_EMAIL?.trim());
+}
+
+function legacyPassphrase() {
+  return process.env.BRAINHQ_LEGACY_PASSPHRASE?.trim() || process.env.TONG_CLIENT_PASSWORD?.trim() || "";
+}
+
+function matchesToken(actualValue: string | undefined, expectedValue: string) {
+  const actual = Buffer.from(actualValue || "");
+  const target = Buffer.from(expectedValue);
+  return actual.length === target.length && timingSafeEqual(actual, target);
 }
 
 function readJwtClaim(token: string, claim: string) {
