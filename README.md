@@ -1,4 +1,4 @@
-# Second Brain Platform.
+# Second Brain Platform..
 
 
 Open-source vector database and visual knowledge-base platform created by Misty Interactive Studios Inc for the Tong Guan client corpus..
