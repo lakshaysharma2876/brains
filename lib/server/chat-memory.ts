@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { CostEstimate } from "@/lib/core/types";
 import { getClientId, getClientSettings } from "./client-os";
@@ -6,6 +8,8 @@ import { getClientId, getClientSettings } from "./client-os";
 export type ChatMemoryMessage = {
   role: "user" | "assistant";
   content: string;
+  citations?: ChatCitation[];
+  cost?: CostEstimate;
   createdAt?: string;
 };
 
@@ -53,6 +57,43 @@ type LocalSession = ChatSessionRow & {
 };
 
 const localSessions = new Map<string, LocalSession>();
+const LOCAL_CHATS_FILE_PATH = resolve(process.cwd(), "data/private/chat-sessions.json");
+let localSessionsLoaded = false;
+
+function loadLocalSessionsFromDisk(): void {
+  if (localSessionsLoaded) {
+    return;
+  }
+  localSessionsLoaded = true;
+  try {
+    if (existsSync(LOCAL_CHATS_FILE_PATH)) {
+      const raw = readFileSync(LOCAL_CHATS_FILE_PATH, "utf8");
+      const list = JSON.parse(raw) as LocalSession[];
+      if (Array.isArray(list)) {
+        for (const session of list) {
+          if (session && typeof session.id === "string") {
+            localSessions.set(session.id, session);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to load local chat sessions from disk", error);
+  }
+}
+
+function persistLocalSessionsToDisk(): void {
+  try {
+    const list = Array.from(localSessions.values());
+    const dir = dirname(LOCAL_CHATS_FILE_PATH);
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true });
+    }
+    writeFileSync(LOCAL_CHATS_FILE_PATH, JSON.stringify(list, null, 2), "utf8");
+  } catch (error) {
+    console.warn("Failed to persist local chat sessions to disk", error);
+  }
+}
 
 export async function loadChatMemoryContext(input: { sessionId?: string; fallbackMessages?: ChatMemoryMessage[] }): Promise<ChatMemoryContext> {
   const sessionId = normalizeSessionId(input.sessionId);
@@ -95,7 +136,9 @@ export async function createChatSession(sessionId?: string): Promise<ChatSession
   const normalizedSessionId = normalizeSessionId(sessionId);
   const supabase = getSupabaseConfig();
   if (!supabase) {
-    throw new Error("Persistent chat is not configured for this brain.");
+    const session = getLocalSession(normalizedSessionId);
+    persistLocalSessionsToDisk();
+    return sessionSummaryFromRow(session);
   }
 
   const existing = await ensureRemoteSession(normalizedSessionId, supabase);
@@ -118,7 +161,19 @@ export async function rememberChatTurn(input: {
   ]);
 
   if (!supabase) {
-    throw new Error("Persistent chat is not configured for this brain.");
+    const session = getLocalSession(input.sessionId);
+    session.messages.push(
+      { role: "user", content: input.question, createdAt: now },
+      { role: "assistant", content: input.answer, citations: input.citations, cost: input.cost, createdAt: now }
+    );
+    session.summary = updateRollingSummary(session.summary ?? "", session.messages);
+    if (!session.title || session.title === "New conversation") {
+      session.title = titleFromQuestion(input.question);
+    }
+    session.updated_at = now;
+    session.last_message_at = now;
+    persistLocalSessionsToDisk();
+    return null;
   }
 
   const existing = await ensureRemoteSession(input.sessionId, supabase);
@@ -159,12 +214,13 @@ export async function rememberChatTurn(input: {
     },
     supabase
   );
+  const updatedTitle = (!existing.title || existing.title === "New conversation") ? titleFromQuestion(input.question) : existing.title;
   await supabaseRequest(
     `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(input.sessionId)}`,
     {
       method: "PATCH",
       body: JSON.stringify({
-        title: existing.title ?? titleFromQuestion(input.question),
+        title: updatedTitle,
         summary: nextSummary,
         updated_at: now,
         last_message_at: now
@@ -221,7 +277,11 @@ export async function listChatSessions(limit = 30): Promise<ChatSessionSummary[]
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
-    throw new Error("Persistent chat is not configured for this brain.");
+    loadLocalSessionsFromDisk();
+    return Array.from(localSessions.values())
+      .sort((left, right) => new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime())
+      .slice(0, limit)
+      .map(sessionSummaryFromRow);
   }
 
   const rows = await supabaseRequest<ChatSessionRow[]>(
@@ -239,7 +299,18 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   if (!supabase) {
-    throw new Error("Persistent chat is not configured for this brain.");
+    const session = getLocalSession(sessionId);
+    return {
+      session: sessionSummaryFromRow(session),
+      messages: session.messages.map((message, index) => ({
+        id: `${sessionId}-${index}`,
+        role: message.role,
+        content: message.content,
+        citations: message.citations,
+        cost: message.cost,
+        createdAt: message.createdAt ?? session.created_at
+      }))
+    };
   }
 
   const [sessions, messages] = await Promise.all([
@@ -269,6 +340,34 @@ export async function loadStoredChatSession(sessionId: string): Promise<StoredCh
       createdAt: message.created_at
     }))
   };
+}
+
+export async function deleteChatSession(sessionId: string): Promise<boolean> {
+  if (!isValidSessionId(sessionId)) {
+    throw new Error("Invalid chat session.");
+  }
+  const supabase = getSupabaseConfig();
+  const clientId = getClientId();
+  if (!supabase) {
+    loadLocalSessionsFromDisk();
+    const deleted = localSessions.delete(sessionId);
+    if (deleted) {
+      persistLocalSessionsToDisk();
+    }
+    return deleted;
+  }
+
+  await supabaseRequest(
+    `/rest/v1/client_chat_messages?session_id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(clientId)}`,
+    { method: "DELETE" },
+    supabase
+  );
+  await supabaseRequest(
+    `/rest/v1/client_chat_sessions?id=eq.${encodeURIComponent(sessionId)}&client_id=eq.${encodeURIComponent(clientId)}`,
+    { method: "DELETE" },
+    supabase
+  );
+  return true;
 }
 
 export function normalizeClientHistory(value: unknown): ChatMemoryMessage[] {
@@ -354,6 +453,7 @@ async function ensureRemoteSession(sessionId: string, config: SupabaseConfig): P
 }
 
 function getLocalSession(sessionId: string): LocalSession {
+  loadLocalSessionsFromDisk();
   const clientId = getClientId();
   const now = new Date().toISOString();
   const existing = localSessions.get(sessionId);

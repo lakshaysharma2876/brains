@@ -2099,39 +2099,125 @@ export interface ClientOsSettings {
   }
 
 
-  export async function getOpenAIApiKey(): Promise<string | null> {
+export const FREE_CHAT_REQUEST_LIMIT = 10;
+
+let localFreeRequestsUsed = 0;
+
+export async function getCustomerOpenAIApiKey(): Promise<string | null> {
   const clientId = getClientId();
   const supabase = getSupabaseConfig();
 
   if (supabase) {
-    const rows = await supabaseRequest<
-      Array<{
-        encrypted_openai_api_key: string | null;
-      }>
-    >(
-      `/rest/v1/brainhq_clients?id=eq.${encodeURIComponent(
-        clientId
-      )}&select=encrypted_openai_api_key&limit=1`,
-      { method: "GET" },
-      supabase
-    );
+    try {
+      const rows = await supabaseRequest<
+        Array<{
+          encrypted_openai_api_key: string | null;
+        }>
+      >(
+        `/rest/v1/brainhq_clients?id=eq.${encodeURIComponent(
+          clientId
+        )}&select=encrypted_openai_api_key&limit=1`,
+        { method: "GET" },
+        supabase
+      );
 
-    const encrypted = rows[0]?.encrypted_openai_api_key;
-
-    if (encrypted) {
-      return decryptSecret(encrypted);
+      const encrypted = rows[0]?.encrypted_openai_api_key;
+      if (encrypted) {
+        return decryptSecret(encrypted);
+      }
+    } catch {
+      // Ignore if table query fails
     }
   }
 
-  const runtimeKey = runtimeOpenAIApiKey?.trim() || process.env.OPENAI_API_KEY?.trim() || null;
+  const runtimeKey = runtimeOpenAIApiKey?.trim() || null;
   return runtimeKey || null;
+}
+
+export async function getOpenAIApiKey(): Promise<string | null> {
+  const customerKey = await getCustomerOpenAIApiKey();
+  if (customerKey?.trim()) {
+    return customerKey.trim();
+  }
+
+  const envKey = process.env.OPENAI_API_KEY?.trim();
+  return envKey || null;
 }
 
 export async function hasOpenAIApiKey(): Promise<boolean> {
   return (await getOpenAIApiKey()) !== null;
 }
 
+export async function getClientChatAccess() {
+  const customerKey = await getCustomerOpenAIApiKey();
+  const hasKey = Boolean(customerKey?.trim());
+  const clientId = getClientId();
+  const supabase = getSupabaseConfig();
 
+  let freeRequestsUsed = localFreeRequestsUsed;
+
+  if (supabase) {
+    try {
+      const rows = await supabaseRequest<Array<{ count?: number }>>(
+        `/rest/v1/brainhq_usage_events?client_id=eq.${encodeURIComponent(clientId)}&event_type=eq.assistant.chat&select=count`,
+        { method: "GET" },
+        supabase
+      );
+      if (Array.isArray(rows) && rows[0] && typeof rows[0].count === "number") {
+        freeRequestsUsed = rows[0].count;
+      }
+    } catch {
+      // Fallback to local usage tracking
+    }
+  }
+
+  const freeRequestsRemaining = Math.max(0, FREE_CHAT_REQUEST_LIMIT - freeRequestsUsed);
+
+  return {
+    hasKey,
+    billingMode: hasKey ? ("customer_key" as const) : ("free" as const),
+    freeRequestLimit: FREE_CHAT_REQUEST_LIMIT,
+    freeRequestsUsed,
+    freeRequestsRemaining
+  };
+}
+
+export async function recordChatUsageEvent(input: { model: string; inputTokens: number; outputTokens: number }) {
+  const access = await getClientChatAccess();
+  if (access.billingMode === "free") {
+    localFreeRequestsUsed += 1;
+  }
+  const clientId = getClientId();
+  const supabase = getSupabaseConfig();
+
+  if (supabase) {
+    try {
+      await supabaseRequest(
+        "/rest/v1/brainhq_usage_events",
+        {
+          method: "POST",
+          body: JSON.stringify([
+            {
+              client_id: clientId,
+              event_type: "assistant.chat",
+              model: input.model,
+              input_tokens: input.inputTokens,
+              output_tokens: input.outputTokens,
+              provider_cost_micros: 0,
+              metadata: {
+                billingMode: access.billingMode,
+                freeRequestsUsed: access.billingMode === "free" ? access.freeRequestsUsed + 1 : access.freeRequestsUsed
+              }
+            }
+          ])
+        },
+        supabase
+      );
+    } catch {
+      // Local counter is updated
+    }
+  }
+}
 
 export async function saveOpenAIApiKey(apiKey: string): Promise<void> {
   const clientId = getClientId();
@@ -2155,8 +2241,6 @@ export async function saveOpenAIApiKey(apiKey: string): Promise<void> {
   runtimeOpenAIApiKey = normalizedKey;
   process.env.OPENAI_API_KEY = normalizedKey;
 }
-
-
 
 export async function deleteOpenAIApiKey(): Promise<void> {
   const clientId = getClientId();

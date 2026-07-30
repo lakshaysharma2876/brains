@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isTongClientAuthorized } from "@/lib/server/client-auth";
 import { loadChatMemoryContext, normalizeClientHistory, rememberChatTurn, type ChatMemoryContext } from "@/lib/server/chat-memory";
 import { getBrainStore, isChatModel } from "@/lib/server/store";
+import { getClientChatAccess, recordChatUsageEvent } from "@/lib/server/client-os";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Query requires a question." }, { status: 400 });
   }
 
+  const access = await getClientChatAccess();
+  if (access.billingMode === "free" && access.freeRequestsRemaining <= 0) {
+    return NextResponse.json(
+      {
+        error: "You have used all 10 free assistant chat requests. Please add your OpenAI API key or buy a plan in Brains Settings.",
+        code: "CHAT_ALLOWANCE_EXHAUSTED",
+        freeRequestsUsed: access.freeRequestsUsed,
+        freeRequestsRemaining: access.freeRequestsRemaining
+      },
+      { status: 402 }
+    );
+  }
+
   const model = body.model && isChatModel(body.model) ? body.model : "gpt-5.5";
   const store = await getBrainStore();
   let chatMemory: ChatMemoryContext;
@@ -43,6 +57,14 @@ export async function POST(request: Request) {
     chatPersistenceWarning = "Your answer is ready. This conversation will resume saving once the private memory store reconnects.";
   }
   const result = await store.query(body.question, model, chatMemory, body.simulationTheme);
+
+
+  void recordChatUsageEvent({
+    model,
+    inputTokens: result.cost?.inputTokens ?? 0,
+    outputTokens: result.cost?.outputTokens ?? 0
+  }).catch(() => undefined);
+
   let learning = null;
   try {
     learning = await rememberChatTurn({

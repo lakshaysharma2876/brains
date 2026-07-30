@@ -11,6 +11,7 @@ import {
   FileText,
   FolderOpen,
   HardDrive,
+  KeyRound,
   ListChecks,
   Loader2,
   Mail,
@@ -19,9 +20,12 @@ import {
   Save,
   Search,
   Settings,
+  Sparkles,
+  Trash2,
   UploadCloud,
   Users,
-  X
+  X,
+  Zap
 } from "lucide-react";
 
 const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
@@ -800,6 +804,8 @@ export function ClientSettingsPanel({
             {message ? <div className="mt-3 rounded border border-line bg-white/[0.035] px-3 py-2 text-xs text-muted">{message}</div> : null}
           </form>
 
+          <ApiKeySection onRequestPlan={(planId) => void requestStoragePlan(planId)} />
+
           <StorageTrainingPanel
             billing={billing}
             jobs={trainingJobs}
@@ -1457,4 +1463,186 @@ async function uploadToSignedSupabaseUrl(signed: SignedUploadFile, file: File): 
     const message = await response.text().catch(() => "");
     throw new Error(`Direct upload failed for ${file.name}: ${response.status} ${message.slice(0, 180)}`);
   }
+}
+
+function ApiKeySection({ onRequestPlan }: { onRequestPlan?: (planId: string) => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [access, setAccess] = useState<{
+    hasKey: boolean;
+    billingMode: "customer_key" | "free";
+    freeRequestLimit: number;
+    freeRequestsUsed: number;
+    freeRequestsRemaining: number | null;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function loadAccess() {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/client/settings/api-key", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        setAccess(json);
+      }
+    } catch {
+      // Ignore
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAccess();
+  }, []);
+
+  async function saveKey(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = apiKey.trim();
+    if (!trimmed.startsWith("sk-") || trimmed.length < 20) {
+      setMessage("Please enter a valid OpenAI API key starting with 'sk-'.");
+      return;
+    }
+    setSaving(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/client/settings/api-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: trimmed })
+      });
+      if (!res.ok) {
+        throw new Error("Invalid API key.");
+      }
+      setApiKey("");
+      setMessage("OpenAI API key saved successfully.");
+      await loadAccess();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not save API key.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeKey() {
+    if (!confirm("Remove custom OpenAI API key?")) {
+      return;
+    }
+    setSaving(true);
+    setMessage("");
+    try {
+      await fetch("/api/client/settings/api-key", { method: "DELETE" });
+      setMessage("OpenAI API key removed. Switched to free chat allowance.");
+      await loadAccess();
+    } catch {
+      setMessage("Could not remove API key.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const freeRemaining = access?.freeRequestsRemaining ?? 10;
+  const freeLimit = access?.freeRequestLimit ?? 10;
+  const freePercent = Math.round((freeRemaining / freeLimit) * 100);
+
+  return (
+    <section className="mt-5 rounded-md border border-line bg-black/25 p-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 text-sm font-semibold text-mist">
+          <KeyRound className="h-4 w-4 text-amber" />
+          AI Assistant Access & API Key
+        </div>
+        {loading ? <Loader2 className="h-4 w-4 animate-spin text-muted" /> : null}
+      </div>
+
+      <div className="mt-1 text-xs text-muted">
+        Manage your OpenAI API key or check your remaining free chat requests configured in BrainHQ.
+      </div>
+
+      {access?.hasKey ? (
+        <div className="mt-4 rounded-md border border-bio/30 bg-bio/10 p-3 text-xs leading-5 text-mist flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-bio font-medium">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Custom OpenAI API Key configured (Unlimited requests)
+          </span>
+          <button
+            onClick={() => void removeKey()}
+            disabled={saving}
+            type="button"
+            className="flex items-center gap-1.5 rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-500/20"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Remove Key
+          </button>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-3">
+          <div className="rounded-md border border-amber/30 bg-amber/[0.08] p-3 text-xs">
+            <div className="flex items-center justify-between gap-3 text-mist font-medium">
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-amber" />
+                Free Assistant Chat Requests
+              </span>
+              <span className="text-amber font-semibold">{freeRemaining} / {freeLimit} remaining</span>
+            </div>
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  freeRemaining > 5 ? "bg-bio" : freeRemaining > 2 ? "bg-amber" : "bg-red-500"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, freePercent))}%` }}
+              />
+            </div>
+            <div className="mt-2 text-[11px] text-muted">
+              {freeRemaining > 0
+                ? `${freeRemaining} free requests remaining. Add your OpenAI API key below for unlimited assistant queries.`
+                : "Free chat requests exhausted. Enter your OpenAI API key or buy a plan to continue querying your brain."}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={(e) => void saveKey(e)} className="mt-4 space-y-3">
+        <label className="block">
+          <span className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+            {access?.hasKey ? "Update OpenAI API Key" : "Add OpenAI API Key"}
+          </span>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="sk-proj-..."
+              className="h-10 min-w-0 flex-1 rounded-md border border-line bg-black/35 px-3 text-xs text-mist outline-none focus:border-amber/60 placeholder:text-muted"
+            />
+            <button
+              type="submit"
+              disabled={saving || !apiKey.trim()}
+              className="flex h-10 items-center gap-1.5 rounded-md bg-amber px-4 text-xs font-semibold text-black hover:bg-amber/90 disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              Save Key
+            </button>
+          </div>
+        </label>
+      </form>
+
+      <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-xs">
+        <span className="text-muted">Need higher limits or a custom brain storage plan?</span>
+        {onRequestPlan ? (
+          <button
+            type="button"
+            onClick={() => onRequestPlan("growth_storage_1tb")}
+            className="flex items-center gap-1.5 text-xs font-medium text-amber hover:underline"
+          >
+            <CreditCard className="h-3.5 w-3.5" />
+            Buy / Upgrade Plan
+          </button>
+        ) : null}
+      </div>
+
+      {message ? <div className="mt-3 rounded border border-line bg-white/[0.035] px-3 py-2 text-xs text-muted">{message}</div> : null}
+    </section>
+  );
 }

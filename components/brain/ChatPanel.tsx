@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, Fragment, useState } from "react";
-import { History, Loader2, KeyRound, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from "lucide-react";
+import { History, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles } from "lucide-react";
 import type { ChatMessage } from "./types";
 
 export function ChatPanel({
@@ -13,7 +13,6 @@ export function ChatPanel({
   historyCount,
   learningNotice,
   onOpenHistory,
-  onOpenApiKey,
   onSubmit,
   onNewChat,
 }: {
@@ -25,7 +24,6 @@ export function ChatPanel({
   historyCount: number;
   learningNotice: string;
   onOpenHistory: () => void;
-  onOpenApiKey: () => void;
   onSubmit: (question: string) => void;
   onNewChat: () => void;
 }) {
@@ -52,57 +50,46 @@ export function ChatPanel({
           <div className="text-[11px] text-muted">Private memory assistant</div>
         </div>
         <div className="flex items-start gap-2">
-  <div className="flex flex-col gap-2">
-    <button
-      className="flex h-8 items-center justify-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
-      onClick={onOpenHistory}
-      type="button"
-      aria-label="Open chat history"
-    >
-      <History className="h-4 w-4" />
-      <span>Chats</span>
-      {historyCount > 0 ? (
-        <span className="rounded border border-line px-1.5 py-0.5 text-[10px]">
-          {historyCount}
-        </span>
-      ) : null}
-    </button>
+          <button
+            className="flex h-8 items-center justify-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
+            onClick={onOpenHistory}
+            type="button"
+            aria-label="Open chat history"
+          >
+            <History className="h-4 w-4" />
+            <span>Chats</span>
+            {historyCount > 0 ? (
+              <span className="rounded border border-line px-1.5 py-0.5 text-[10px]">
+                {historyCount}
+              </span>
+            ) : null}
+          </button>
 
-    <button
-  className="flex h-8 items-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:border-cyan/40 hover:bg-cyan/5 hover:text-cyan"
-  type="button"
-  onClick={onOpenApiKey}
->
-  <KeyRound className="h-4 w-4" />
-  API Key
-</button>
-  </div>
+          <button
+            aria-label={expanded ? "Collapse chat" : "Expand chat"}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+            onClick={() => onExpandedChange(!expanded)}
+            type="button"
+          >
+            {expanded ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
 
-  <button
-    aria-label={expanded ? "Collapse chat" : "Expand chat"}
-    className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-bio/50 hover:text-mist"
-    onClick={() => onExpandedChange(!expanded)}
-    type="button"
-  >
-    {expanded ? (
-      <Minimize2 className="h-4 w-4" />
-    ) : (
-      <Maximize2 className="h-4 w-4" />
-    )}
-  </button>
-
-  <button
-    className="flex h-8 items-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
-    onClick={() => {
-      setQuestion("");
-      onNewChat();
-    }}
-    type="button"
-  >
-    <MessageSquarePlus className="h-4 w-4" />
-    New
-  </button>
-</div>
+          <button
+            className="flex h-8 items-center gap-2 rounded-md border border-line px-3 text-xs text-muted hover:text-mist"
+            onClick={() => {
+              setQuestion("");
+              onNewChat();
+            }}
+            type="button"
+          >
+            <MessageSquarePlus className="h-4 w-4" />
+            New
+          </button>
+        </div>
       </div>
 
       <div className="brain-chat-messages thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
