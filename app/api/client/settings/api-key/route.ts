@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
     deleteOpenAIApiKey,
-    hasOpenAIApiKey,
+    getClientChatAccess,
     saveOpenAIApiKey
 } from "@/lib/server/client-os";
 
 export async function GET() {
+  const access = await getClientChatAccess();
   return NextResponse.json({
-    hasKey: await hasOpenAIApiKey(),
+    ...access,
   });
 }
 

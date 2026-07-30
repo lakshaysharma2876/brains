@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH next start",
+    "start": "next start",
     "lint": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH eslint .",
     "typecheck": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH tsc --noEmit",
     "test": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH vitest",

@@ -15,10 +15,12 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Settings,
   Share2,
   Sparkles,
   Sun,
+  Trash2,
   X
 } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
@@ -241,14 +243,10 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     const savedChatSessionId = window.localStorage.getItem(clientStorageKey("chat-session-id"));
     if (savedChatSessionId) {
       setChatSessionId(savedChatSessionId);
-      if (clientMode) {
-        void loadChatSession(savedChatSessionId, { closePanel: false });
-      }
+      void loadChatSession(savedChatSessionId, { closePanel: false });
     }
-    if (clientMode) {
-      void loadChatSessions();
-    }
-  }, [clientMode, loadChatSession, loadChatSessions, updateSimulationTheme]);
+    void loadChatSessions();
+  }, [loadChatSession, loadChatSessions, updateSimulationTheme]);
 
   useEffect(() => {
     if (!clientMode) {
@@ -295,7 +293,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   }, [assistantName, clientMode]);
 
   useEffect(() => {
-    if (!clientMode || restoredChatSessionRef.current || chatSessions.length === 0) {
+    if (restoredChatSessionRef.current || chatSessions.length === 0) {
       return;
     }
     const savedChatSessionId = window.localStorage.getItem(clientStorageKey("chat-session-id"));
@@ -304,7 +302,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     }
     restoredChatSessionRef.current = true;
     void loadChatSession(chatSessions[0].id, { closePanel: false });
-  }, [chatSessions, clientMode, loadChatSession]);
+  }, [chatSessions, loadChatSession]);
 
   useEffect(() => {
     window.localStorage.setItem(clientStorageKey("visual-nodes-visible"), String(visualNodesVisible));
@@ -414,9 +412,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       if (json.sessionId) {
         setChatSessionId(json.sessionId);
       }
-      if (clientMode) {
-        void loadChatSessions();
-      }
+      void loadChatSessions();
       
       if (
         shouldApplyKnowledgeGraphResponse(
@@ -531,9 +527,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setChatSessionId(nextSessionId);
     window.localStorage.setItem(clientStorageKey("chat-session-id"), nextSessionId);
     await refreshState(requestVersion);
-    if (clientMode) {
-      void loadChatSessions();
-    }
+    void loadChatSessions();
   }
 
   async function openChatHistory() {
@@ -581,6 +575,27 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
     setShareCopied(true);
     window.setTimeout(() => setShareCopied(false), 1800);
   }
+
+  const handleDeleteChatSession = useCallback(
+    async (sessionId: string, event: React.MouseEvent) => {
+      event.stopPropagation();
+      try {
+        const response = await fetch(`/api/client/chats/${encodeURIComponent(sessionId)}`, {
+          method: "DELETE"
+        });
+        if (!response.ok) {
+          throw new Error("Failed to delete chat session.");
+        }
+        setChatSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        if (chatSessionId === sessionId) {
+          void handleNewChat();
+        }
+      } catch (err) {
+        setChatHistoryError(err instanceof Error ? err.message : "Failed to delete chat session.");
+      }
+    },
+    [chatSessionId, handleNewChat]
+  );
 
   return (
     <main
@@ -779,7 +794,6 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             expanded={chatExpanded}
             messages={messages}
             onExpandedChange={setChatExpanded}
-            onOpenApiKey={() => setApiKeyOpen(true)}
             pending={queryPending}
             historyCount={chatSessions.length}
             onOpenHistory={() => void openChatHistory()}
@@ -820,7 +834,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
-      {chatHistoryOpen && clientMode ? (
+      {chatHistoryOpen ? (
         <ChatHistoryPanel
           activeSessionId={chatSessionId}
           error={chatHistoryError}
@@ -828,6 +842,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           sessions={chatSessions}
           onClose={() => setChatHistoryOpen(false)}
           onLoad={(sessionId) => void loadChatSession(sessionId)}
+          onNewChat={() => void handleNewChat()}
+          onDelete={(sessionId, event) => void handleDeleteChatSession(sessionId, event)}
           onRefresh={() => void loadChatSessions()}
         />
       ) : null}
@@ -842,6 +858,8 @@ function ChatHistoryPanel({
   sessions,
   onClose,
   onLoad,
+  onNewChat,
+  onDelete,
   onRefresh
 }: {
   activeSessionId: string | null;
@@ -850,6 +868,8 @@ function ChatHistoryPanel({
   sessions: ChatSessionSummary[];
   onClose: () => void;
   onLoad: (sessionId: string) => void;
+  onNewChat: () => void;
+  onDelete: (sessionId: string, event: React.MouseEvent) => void;
   onRefresh: () => void;
 }) {
   return (
@@ -863,14 +883,27 @@ function ChatHistoryPanel({
             </div>
             <div className="mt-1 text-xs text-muted">Return to previous conversations.</div>
           </div>
-          <button
-            aria-label="Close chat history"
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
-            onClick={onClose}
-            type="button"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-amber/10 px-3 text-xs font-medium text-amber hover:bg-amber/20"
+              onClick={() => {
+                onNewChat();
+                onClose();
+              }}
+              type="button"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Chat
+            </button>
+            <button
+              aria-label="Close chat history"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-amber/50 hover:text-mist"
+              onClick={onClose}
+              type="button"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
         <div className="thin-scrollbar min-h-0 flex-1 overflow-auto p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -887,21 +920,45 @@ function ChatHistoryPanel({
             </div>
           ) : null}
           <div className="space-y-2">
-            {sessions.map((session) => (
-              <button
-                key={session.id}
-                className={[
-                  "w-full rounded-md border p-3 text-left text-xs",
-                  session.id === activeSessionId ? "border-amber/55 bg-amber/12 text-mist" : "border-line bg-black/20 text-muted hover:border-white/20 hover:text-mist"
-                ].join(" ")}
-                onClick={() => onLoad(session.id)}
-                type="button"
-              >
-                <span className="block truncate text-sm font-semibold">{session.title || "New conversation"}</span>
-                {session.summary ? <span className="mt-1 line-clamp-2 block leading-5">{session.summary}</span> : null}
-                <span className="mt-2 block text-[11px] text-muted">{new Date(session.lastMessageAt).toLocaleString()}</span>
-              </button>
-            ))}
+            {sessions.map((session) => {
+              const isActive = session.id === activeSessionId;
+              return (
+                <div
+                  key={session.id}
+                  className={[
+                    "group relative flex items-center justify-between rounded-md border p-3 text-left text-xs transition-colors cursor-pointer",
+                    isActive ? "border-amber/55 bg-amber/12 text-mist" : "border-line bg-black/20 text-muted hover:border-white/20 hover:text-mist"
+                  ].join(" ")}
+                  onClick={() => onLoad(session.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      onLoad(session.id);
+                    }
+                  }}
+                >
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-mist">{session.title || "New conversation"}</span>
+                      {isActive ? (
+                        <span className="rounded bg-amber/20 px-1.5 py-0.5 text-[10px] font-medium text-amber">Active</span>
+                      ) : null}
+                    </div>
+                    {session.summary ? <span className="mt-1 line-clamp-2 block leading-5 text-muted">{session.summary}</span> : null}
+                    <span className="mt-2 block text-[11px] text-muted">{new Date(session.lastMessageAt).toLocaleString()}</span>
+                  </div>
+                  <button
+                    aria-label="Delete chat conversation"
+                    className="opacity-0 group-hover:opacity-100 flex h-7 w-7 items-center justify-center rounded border border-transparent hover:border-red-500/40 hover:bg-red-500/10 text-muted hover:text-red-400 transition-all shrink-0"
+                    onClick={(e) => onDelete(session.id, e)}
+                    type="button"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
           {!loading && sessions.length === 0 ? <div className="rounded-md border border-line bg-black/20 p-4 text-sm text-muted">No saved chats yet.</div> : null}
         </div>
