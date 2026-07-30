@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -24,6 +23,7 @@ import {
   X
 } from "lucide-react";
 import { ChatPanel } from "./ChatPanel";
+import { BrainHQMark } from "./BrainHQBrand";
 import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { Inspector } from "./Inspector";
 import { SkillManager } from "./SkillManager";
@@ -146,6 +146,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([]);
   const [chatHistoryError, setChatHistoryError] = useState("");
+  const [learningNotice, setLearningNotice] = useState("");
   const [lastQueryHadKnowledgeGraph, setLastQueryHadKnowledgeGraph] = useState(false);
   const clientMode = mode === "client";
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
@@ -412,6 +413,14 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
       if (json.sessionId) {
         setChatSessionId(json.sessionId);
       }
+      setLearningNotice(
+        json.chatPersistenceWarning ??
+          (json.learning
+          ? json.learning.mode === "forced"
+            ? "Saved to long-term memory."
+            : "A preference was saved to long-term memory."
+          : "")
+      );
       void loadChatSessions();
       
       if (
@@ -615,8 +624,8 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
           >
             {sourceRailOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber/45 bg-black shadow-[0_0_18px_rgba(255,168,43,0.18)]">
-            <Image src="/assets/brainhq-logo.png" alt="BrainHQ logo" width={36} height={36} className="h-full w-full object-cover" priority />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d7ff45] shadow-[0_0_18px_rgba(215,255,69,0.18)]">
+            <BrainHQMark tone="ink" className="h-5 w-5 [&_i]:bg-black" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">BrainHQ</div>
@@ -796,6 +805,7 @@ export function BrainApp({ mode = "admin" }: { mode?: AppMode }) {
             onExpandedChange={setChatExpanded}
             pending={queryPending}
             historyCount={chatSessions.length}
+            learningNotice={learningNotice}
             onOpenHistory={() => void openChatHistory()}
             onSubmit={(question) => void handleQuery(question)}
             onNewChat={() => void handleNewChat()}
@@ -1225,11 +1235,13 @@ function readChatPricing(state: BrainState | null): Array<[string, { inputPerMil
 }
 
 function formatBytes(bytes: number): string {
-  if (bytes >= 1_000_000_000) {
-    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  if (bytes <= 0) return "0 B";
+  if (bytes >= 1024 ** 3) {
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   }
-  if (bytes >= 1_000_000) {
-    return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  if (bytes >= 1024 ** 2) {
+    return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   }
-  return `${bytes} B`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
 }

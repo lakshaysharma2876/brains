@@ -8,12 +8,14 @@
   export type ConnectorStatus = "connected" | "pending" | "error";
   export type ConnectorSyncStatus = "idle" | "queued" | "syncing" | "error";
 
-  export interface ClientOsSettings {
-    clientId: string;
-    assistantName: string;
-    dailySyncEnabled: boolean;
-    updatedAt: string;
-  }
+export interface ClientOsSettings {
+  clientId: string;
+  assistantName: string;
+  dailySyncEnabled: boolean;
+  selfLearningEnabled: boolean;
+  forcedLearningEnabled: boolean;
+  updatedAt: string;
+}
 
   export interface ClientSourceConnection {
     id?: string;
@@ -43,6 +45,20 @@
     parentId?: string;
     count?: number;
   }
+
+  export type GmailImportScope = {
+    mode: "recent" | "range" | "all";
+    startDate?: string;
+    endDate?: string;
+    keepSynced: boolean;
+  };
+
+  export type GmailImportEstimate = {
+    messageCount: number;
+    estimatedBytes: number;
+    scope: GmailImportScope;
+    note: string;
+  };
 
   export interface SourceConnectorDefinition {
     id: ClientConnectorId;
@@ -289,9 +305,11 @@
         client_id: string;
         assistant_name: string | null;
         daily_sync_enabled: boolean | null;
+        self_learning_enabled: boolean | null;
+        forced_learning_enabled: boolean | null;
         updated_at: string | null;
       }>>(
-        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,updated_at&limit=1`,
+        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,self_learning_enabled,forced_learning_enabled,updated_at&limit=1`,
         { method: "GET" },
         supabase
       );
@@ -301,6 +319,8 @@
           clientId: row.client_id,
           assistantName: normalizeAssistantName(row.assistant_name),
           dailySyncEnabled: row.daily_sync_enabled ?? true,
+          selfLearningEnabled: row.self_learning_enabled ?? false,
+          forcedLearningEnabled: row.forced_learning_enabled ?? true,
           updatedAt: row.updated_at ?? new Date().toISOString()
         };
       }
@@ -309,13 +329,20 @@
     return readLocalState().then((state) => state.settings);
   }
 
-  export async function saveClientSettings(input: { assistantName?: string; dailySyncEnabled?: boolean }): Promise<ClientOsSettings> {
+  export async function saveClientSettings(input: {
+    assistantName?: string;
+    dailySyncEnabled?: boolean;
+    selfLearningEnabled?: boolean;
+    forcedLearningEnabled?: boolean;
+  }): Promise<ClientOsSettings> {
     const current = await getClientSettings();
     const clientId = getClientId();
     const settings: ClientOsSettings = {
       clientId,
       assistantName: normalizeAssistantName(input.assistantName ?? current.assistantName),
       dailySyncEnabled: input.dailySyncEnabled ?? current.dailySyncEnabled,
+      selfLearningEnabled: input.selfLearningEnabled ?? current.selfLearningEnabled,
+      forcedLearningEnabled: input.forcedLearningEnabled ?? current.forcedLearningEnabled,
       updatedAt: new Date().toISOString()
     };
 
@@ -331,6 +358,8 @@
               client_id: settings.clientId,
               assistant_name: settings.assistantName,
               daily_sync_enabled: settings.dailySyncEnabled,
+              self_learning_enabled: settings.selfLearningEnabled,
+              forced_learning_enabled: settings.forcedLearningEnabled,
               updated_at: settings.updatedAt
             }
           ])
@@ -617,7 +646,7 @@
 
   export async function saveConnectorSelection(
     provider: ClientConnectorId,
-    input: { connectionId?: string; mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[] }
+    input: { connectionId?: string; mode?: "all" | "selected"; resourceIds?: string[]; resourceSnapshot?: ConnectorResource[]; gmailScope?: GmailImportScope }
   ): Promise<ClientSourceConnection> {
     const connection = selectConnections(await listClientConnections(), provider, input.connectionId)[0];
     if (!connection) {
@@ -634,8 +663,31 @@
       resourceSnapshot: snapshot,
       rawMetadata: {
         ...(connection.rawMetadata ?? {}),
-        latestResourceSelectionAt: new Date().toISOString()
+        latestResourceSelectionAt: new Date().toISOString(),
+        ...(provider === "gmail" ? { gmailImportScope: normalizeGmailImportScope(input.gmailScope) } : {})
       }
+    });
+  }
+
+  export async function estimateGmailImport(connectionId: string | undefined, scope?: GmailImportScope): Promise<GmailImportEstimate> {
+    const connection = selectConnections(await listClientConnections(), "gmail", connectionId)[0];
+    if (!connection) throw new Error("Connect Gmail before estimating an import.");
+    const normalizedScope = normalizeGmailImportScope(scope ?? gmailImportScope(connection));
+    return withProviderAccessToken(connection, async (accessToken) => {
+      const query = gmailSearchQuery(normalizedScope, null);
+      const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+      const page = await providerJson<{ resultSizeEstimate?: number }>(url, accessToken);
+      const messageCount = Math.max(0, Number(page.resultSizeEstimate ?? 0));
+      // Gmail's list API does not return message byte sizes. This deliberately
+      // conservative estimate includes headers and normalized text, then the
+      // actual quota check runs before every stored batch.
+      const estimatedBytes = messageCount * 8 * 1024;
+      return {
+        messageCount,
+        estimatedBytes,
+        scope: normalizedScope,
+        note: "Estimate based on Gmail message count. Attachments are excluded; BrainHQ confirms the actual storage before import."
+      };
     });
   }
 
@@ -1266,7 +1318,7 @@
       }
       switch (connection.provider) {
         case "gmail":
-          return fetchGmailMemories(accessToken, resourceIds);
+          return fetchGmailMemories(accessToken, resourceIds, gmailImportScope(connection), connection.lastSyncAt ?? null);
         case "google-drive":
           return fetchGoogleDriveMemories(accessToken, connection);
         case "outlook":
@@ -1292,7 +1344,49 @@
     return (connection.selectedResourceIds ?? []).filter((id) => id && id !== "all");
   }
 
-  async function fetchGmailMemories(accessToken: string, resourceIds: string[] | null): Promise<SourceMemory[]> {
+  function gmailImportScope(connection: ClientSourceConnection): GmailImportScope {
+    const raw = connection.rawMetadata?.gmailImportScope;
+    return normalizeGmailImportScope(raw && typeof raw === "object" ? raw as GmailImportScope : undefined);
+  }
+
+  function normalizeGmailImportScope(value?: GmailImportScope): GmailImportScope {
+    const mode = value?.mode === "all" || value?.mode === "range" ? value.mode : "recent";
+    const startDate = safeGmailDate(value?.startDate);
+    const endDate = safeGmailDate(value?.endDate);
+    return {
+      mode,
+      ...(mode === "range" && startDate ? { startDate } : {}),
+      ...(mode === "range" && endDate ? { endDate } : {}),
+      keepSynced: value?.keepSynced !== false
+    };
+  }
+
+  function safeGmailDate(value: string | undefined): string | undefined {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? value : undefined;
+  }
+
+  function gmailSearchQuery(scope: GmailImportScope, lastSyncAt: string | null): string {
+    if (lastSyncAt) {
+      const timestamp = Date.parse(lastSyncAt);
+      if (Number.isFinite(timestamp)) return `after:${Math.floor(timestamp / 1000)}`;
+    }
+    if (scope.mode === "all") return "";
+    if (scope.mode === "range") {
+      const terms = [
+        scope.startDate ? `after:${scope.startDate.replace(/-/g, "/")}` : "",
+        scope.endDate ? `before:${scope.endDate.replace(/-/g, "/")}` : ""
+      ].filter(Boolean);
+      return terms.join(" ");
+    }
+    return "newer_than:90d";
+  }
+
+  async function fetchGmailMemories(
+    accessToken: string,
+    resourceIds: string[] | null,
+    scope: GmailImportScope,
+    lastSyncAt: string | null
+  ): Promise<SourceMemory[]> {
     const selectedThreadIds = (resourceIds ?? []).filter((id) => id.startsWith("thread:")).map((id) => id.slice("thread:".length));
     const labelIds = (resourceIds ?? []).filter((id) => !id.startsWith("thread:"));
     const memories: SourceMemory[] = [];
@@ -1331,23 +1425,23 @@
       }
     }
 
-    const query = encodeURIComponent(resourceIds?.length ? "newer_than:90d" : "newer_than:30d");
+    const query = encodeURIComponent(gmailSearchQuery(scope, scope.keepSynced ? lastSyncAt : null));
     const lists = labelIds.length
       ? await Promise.all(
           labelIds.map((labelId) =>
             providerJson<{ messages?: Array<{ id: string }> }>(
-              `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=30&q=${query}&labelIds=${encodeURIComponent(labelId)}`,
+              `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q=${query}&labelIds=${encodeURIComponent(labelId)}`,
               accessToken
             )
           )
         )
       : [
           await providerJson<{ messages?: Array<{ id: string }> }>(
-            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=40&q=${query}`,
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q=${query}`,
             accessToken
           )
         ];
-    const messages = Array.from(new Map(lists.flatMap((list) => list.messages ?? []).map((message) => [message.id, message])).values()).slice(0, 30);
+    const messages = Array.from(new Map(lists.flatMap((list) => list.messages ?? []).map((message) => [message.id, message])).values()).slice(0, 100);
     for (const message of messages) {
       const detail = await providerJson<GmailMessage>(
         `https://gmail.googleapis.com/gmail/v1/users/me/messages/${message.id}?format=full`,
@@ -1950,6 +2044,8 @@
         clientId: getClientId(),
         assistantName: getAssistantFallbackName(),
         dailySyncEnabled: true,
+        selfLearningEnabled: false,
+        forcedLearningEnabled: true,
         updatedAt: new Date().toISOString()
       },
       connections: []
@@ -2196,8 +2292,7 @@ export async function deleteOpenAIApiKey(): Promise<void> {
       const message = await response.text();
       throw new Error(`Supabase request failed: ${response.status} ${message.slice(0, 300)}`);
     }
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    return (await response.json()) as T;
+    if (response.status === 204) return undefined as T;
+    const text = await response.text();
+    return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
   }

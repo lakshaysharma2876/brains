@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { ChatCitation } from "@/lib/core/chat";
 import type { CostEstimate } from "@/lib/core/types";
-import { getClientId } from "./client-os";
+import { getClientId, getClientSettings } from "./client-os";
 
 export type ChatMemoryMessage = {
   role: "user" | "assistant";
@@ -43,6 +43,11 @@ type ChatMessageFullRow = ChatMessageRow & {
 };
 
 type AssistantMemoryRow = {
+  content: string;
+};
+
+export type LearningCapture = {
+  mode: "self" | "forced";
   content: string;
 };
 
@@ -95,13 +100,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
   const clientId = getClientId();
   const supabase = getSupabaseConfig();
   if (!supabase) {
-    const session = getLocalSession(sessionId);
-    return {
-      sessionId,
-      summary: session.summary ?? "",
-      durableMemories: session.durableMemories,
-      recentMessages: selectRecentMessages([...session.messages, ...(input.fallbackMessages ?? [])])
-    };
+    throw new Error("Persistent chat is not configured for this brain. Redeploy it with the BrainHQ Supabase server credentials.");
   }
 
   try {
@@ -129,14 +128,7 @@ export async function loadChatMemoryContext(input: { sessionId?: string; fallbac
       ])
     };
   } catch (error) {
-    console.warn("Supabase chat memory unavailable; using local session memory", error);
-    const session = getLocalSession(sessionId);
-    return {
-      sessionId,
-      summary: session.summary ?? "",
-      durableMemories: session.durableMemories,
-      recentMessages: selectRecentMessages([...session.messages, ...(input.fallbackMessages ?? [])])
-    };
+    throw new Error(`Persistent chat could not be loaded: ${error instanceof Error ? error.message : "unknown Supabase error"}`);
   }
 }
 
@@ -159,7 +151,7 @@ export async function rememberChatTurn(input: {
   answer: string;
   citations?: ChatCitation[];
   cost?: CostEstimate;
-}): Promise<void> {
+}): Promise<LearningCapture | null> {
   const supabase = getSupabaseConfig();
   const clientId = getClientId();
   const now = new Date().toISOString();
@@ -180,9 +172,8 @@ export async function rememberChatTurn(input: {
     }
     session.updated_at = now;
     session.last_message_at = now;
-    maybeCaptureDurableMemory(session, input.question);
     persistLocalSessionsToDisk();
-    return;
+    return null;
   }
 
   const existing = await ensureRemoteSession(input.sessionId, supabase);
@@ -237,7 +228,28 @@ export async function rememberChatTurn(input: {
     },
     supabase
   );
-  await maybeCaptureRemoteDurableMemory(supabase, input.sessionId, input.question);
+  return maybeCaptureRemoteDurableMemory(supabase, input.sessionId, input.question);
+}
+
+export async function saveForcedLearningMemory(content: string): Promise<LearningCapture> {
+  const normalized = normalizeLearningContent(content);
+  if (!normalized) {
+    throw new Error("Write a clear memory before saving it.");
+  }
+  if (containsSensitiveSecret(normalized)) {
+    throw new Error("Do not save passwords, API keys, payment details, or other secrets as long-term memory.");
+  }
+  const supabase = getSupabaseConfig();
+  if (!supabase) {
+    throw new Error("Persistent learning is not configured for this brain.");
+  }
+  const settings = await getClientSettings();
+  if (!settings.forcedLearningEnabled) {
+    throw new Error("Forced Learning is turned off in Second Brain settings.");
+  }
+  const capture: LearningCapture = { mode: "forced", content: normalized };
+  await persistLearningCapture(supabase, null, capture);
+  return capture;
 }
 
 export type ChatSessionSummary = {
@@ -491,19 +503,17 @@ function titleFromQuestion(question: string): string {
   return question.replace(/\s+/g, " ").trim().slice(0, 80) || "New conversation";
 }
 
-function maybeCaptureDurableMemory(session: LocalSession, question: string): void {
-  const memory = extractDurableMemory(question);
-  if (memory && !session.durableMemories.includes(memory)) {
-    session.durableMemories.unshift(memory);
-    session.durableMemories = session.durableMemories.slice(0, 20);
+async function maybeCaptureRemoteDurableMemory(config: SupabaseConfig, sessionId: string, question: string): Promise<LearningCapture | null> {
+  const settings = await getClientSettings();
+  const capture = resolveLearningCapture(question, settings);
+  if (!capture) {
+    return null;
   }
+  await persistLearningCapture(config, sessionId, capture);
+  return capture;
 }
 
-async function maybeCaptureRemoteDurableMemory(config: SupabaseConfig, sessionId: string, question: string): Promise<void> {
-  const memory = extractDurableMemory(question);
-  if (!memory) {
-    return;
-  }
+async function persistLearningCapture(config: SupabaseConfig, sessionId: string | null, capture: LearningCapture): Promise<void> {
   await supabaseRequest(
     "/rest/v1/client_assistant_memories",
     {
@@ -512,10 +522,13 @@ async function maybeCaptureRemoteDurableMemory(config: SupabaseConfig, sessionId
         {
           client_id: getClientId(),
           session_id: sessionId,
-          memory_type: "preference",
-          content: memory,
-          importance: 4,
-          metadata: { capturedFrom: "chat" }
+          memory_type: capture.mode === "forced" ? "instruction" : "preference",
+          content: capture.content,
+          importance: capture.mode === "forced" ? 5 : 3,
+          metadata: {
+            capturedFrom: capture.mode === "forced" ? "explicit-user-instruction" : "self-learning",
+            learningMode: capture.mode
+          }
         }
       ])
     },
@@ -523,20 +536,55 @@ async function maybeCaptureRemoteDurableMemory(config: SupabaseConfig, sessionId
   );
 }
 
-function extractDurableMemory(question: string): string | null {
+function resolveLearningCapture(
+  question: string,
+  settings: { selfLearningEnabled: boolean; forcedLearningEnabled: boolean }
+): LearningCapture | null {
   const normalized = question.replace(/\s+/g, " ").trim();
-  if (!/\b(remember|call me|my name is|i prefer|always|do not|don't|important)\b/i.test(normalized)) {
+  if (!normalized || containsSensitiveSecret(normalized)) {
     return null;
   }
-  return normalized.slice(0, 500);
+  const explicitMatch = normalized.match(/^(?:please\s+)?(?:remember|save|learn)\s+(?:that\s+)?(.+)$/i);
+  if (explicitMatch && settings.forcedLearningEnabled) {
+    const content = normalizeLearningContent(explicitMatch[1]);
+    return content ? { mode: "forced", content } : null;
+  }
+  if (settings.selfLearningEnabled && /\b(i prefer|call me|my name is|i work (?:at|with|on)|i am (?:a|an)|always|do not|don't)\b/i.test(normalized)) {
+    return { mode: "self", content: normalized.slice(0, 500) };
+  }
+  return null;
+}
+
+function normalizeLearningContent(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, 500);
+}
+
+function containsSensitiveSecret(value: string): boolean {
+  return /\b(password|passcode|api[ _-]?key|secret(?: key)?|access token|credit card|cvv|social security|ssn)\b/i.test(value);
 }
 
 type SupabaseConfig = { url: string; key: string };
 
 function getSupabaseConfig(): SupabaseConfig | null {
-  const url = process.env.CLIENT_SETTINGS_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = firstEnv("CLIENT_SETTINGS_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+  const key = firstEnv(
+    "CLIENT_SETTINGS_SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE"
+  );
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
+}
+
+function firstEnv(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 async function supabaseRequest<T>(path: string, init: RequestInit, config: SupabaseConfig): Promise<T> {
@@ -553,5 +601,5 @@ async function supabaseRequest<T>(path: string, init: RequestInit, config: Supab
     return undefined as T;
   }
   const text = await response.text();
-  return text ? (JSON.parse(text) as T) : (undefined as T);
+  return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }

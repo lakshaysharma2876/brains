@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   if (!isTongClientAuthorized(request)) {
-    return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
+    return NextResponse.json({ error: "MFA-secured client session required." }, { status: 401 });
   }
   try {
     return NextResponse.json({ sessions: await listChatSessions() });
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (!isTongClientAuthorized(request)) {
-    return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
+    return NextResponse.json({ error: "MFA-secured client session required." }, { status: 401 });
   }
   try {
     const body = (await request.json().catch(() => null)) as { sessionId?: string } | null;

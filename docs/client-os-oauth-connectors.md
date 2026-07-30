@@ -62,8 +62,14 @@ For new Supabase projects, also confirm that the `public` schema is enabled for 
 
 The schema stores:
 
-- `client_os_settings`: assistant name and daily sync toggle.
+- `client_os_settings`: assistant name, daily sync, and per-client learning controls (`self_learning_enabled` and `forced_learning_enabled`).
 - `client_source_connections`: provider account, encrypted OAuth tokens, sync status, and selected source IDs.
+
+## Learning add-ons
+
+- **Self Learning** is opt-in and saves only clear preference or work-context statements from conversation.
+- **Forced Learning** saves an explicit `Remember that …` instruction (or a direct memory entered in Second Brain settings) into `client_assistant_memories` at the highest priority. Those memories are included in the durable context used for future answers.
+- Neither mode accepts passwords, API keys, payment details, or other secrets as long-term memory.
 
 ## Redirect URLs
 

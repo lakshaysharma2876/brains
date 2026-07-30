@@ -254,11 +254,9 @@ function sourceGroupLabel(sources: Array<{ name: string; path: string; note: str
 }
 
 function formatBytes(bytes: number): string {
-  if (bytes <= 0) {
-    return "";
-  }
-  if (bytes >= 1_000_000_000) {
-    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
-  }
-  return `${(bytes / 1_000_000).toFixed(0)} MB`;
+  if (bytes <= 0) return "0 B";
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
 }
