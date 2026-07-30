@@ -58,6 +58,9 @@ export async function POST(request: Request) {
   }
   const result = await store.query(body.question, model, chatMemory, body.simulationTheme);
 
+
+
+  
   void recordChatUsageEvent({
     model,
     inputTokens: result.cost?.inputTokens ?? 0,
