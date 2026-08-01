@@ -12,7 +12,7 @@ export interface ClientOsSettings {
   clientId: string;
   assistantName: string;
   dailySyncEnabled: boolean;
-  syncCadence?: "hourly" | "daily" | "weekly" | "manual";
+  syncCadence?: "hourly" | "daily" | "weekly" | "manual" | "skip" | "none";
   selfLearningEnabled: boolean;
   forcedLearningEnabled: boolean;
   updatedAt: string;
@@ -317,15 +317,46 @@ export interface ClientOsSettings {
       );
       const row = rows[0];
       if (row) {
+        const rawCadence = row.sync_cadence ?? (row.daily_sync_enabled === false ? "manual" : "daily");
+        const isOff = ["skip", "none", "manual"].includes(rawCadence);
         return {
           clientId: row.client_id,
           assistantName: normalizeAssistantName(row.assistant_name),
-          dailySyncEnabled: row.daily_sync_enabled ?? true,
-          syncCadence: (["hourly", "daily", "weekly", "manual"].includes(row.sync_cadence ?? "") ? row.sync_cadence : row.daily_sync_enabled === false ? "manual" : "daily") as "hourly" | "daily" | "weekly" | "manual",
+          dailySyncEnabled: row.daily_sync_enabled ?? !isOff,
+          syncCadence: (["hourly", "daily", "weekly", "manual", "skip", "none"].includes(rawCadence) ? rawCadence : "daily") as ClientOsSettings["syncCadence"],
           selfLearningEnabled: row.self_learning_enabled ?? false,
           forcedLearningEnabled: row.forced_learning_enabled ?? true,
           updatedAt: row.updated_at ?? new Date().toISOString()
         };
+      }
+
+      // Fallback check on onboarding session preferences if client_os_settings isn't saved yet
+      try {
+        const sessionRows = await supabaseRequest<Array<{
+          profile: { assistantName?: string } | null;
+          preferences: { syncCadence?: string } | null;
+        }>>(
+          `/rest/v1/brainhq_onboarding_sessions?client_id=eq.${encodeURIComponent(clientId)}&select=profile,preferences&limit=1`,
+          { method: "GET" },
+          supabase
+        );
+        const session = sessionRows[0];
+        if (session) {
+          const assistantName = session.profile?.assistantName;
+          const rawCadence = session.preferences?.syncCadence ?? "daily";
+          const isOff = ["skip", "none", "manual"].includes(rawCadence);
+          return {
+            clientId,
+            assistantName: normalizeAssistantName(assistantName),
+            dailySyncEnabled: !isOff,
+            syncCadence: (["hourly", "daily", "weekly", "manual", "skip", "none"].includes(rawCadence) ? rawCadence : "daily") as ClientOsSettings["syncCadence"],
+            selfLearningEnabled: false,
+            forcedLearningEnabled: true,
+            updatedAt: new Date().toISOString()
+          };
+        }
+      } catch {
+        // Fallback to local state
       }
     }
 
@@ -335,17 +366,20 @@ export interface ClientOsSettings {
   export async function saveClientSettings(input: {
     assistantName?: string;
     dailySyncEnabled?: boolean;
-    syncCadence?: "hourly" | "daily" | "weekly" | "manual";
+    syncCadence?: "hourly" | "daily" | "weekly" | "manual" | "skip" | "none";
     selfLearningEnabled?: boolean;
     forcedLearningEnabled?: boolean;
   }): Promise<ClientOsSettings> {
     const current = await getClientSettings();
     const clientId = getClientId();
+    const isOffInput = input.syncCadence ? ["skip", "none", "manual"].includes(input.syncCadence) : undefined;
+    const dailySyncEnabled = input.dailySyncEnabled ?? (isOffInput !== undefined ? !isOffInput : current.dailySyncEnabled);
+    const syncCadence = input.syncCadence ?? current.syncCadence ?? (dailySyncEnabled ? "daily" : "manual");
     const settings: ClientOsSettings = {
       clientId,
       assistantName: normalizeAssistantName(input.assistantName ?? current.assistantName),
-      dailySyncEnabled: input.dailySyncEnabled ?? (input.syncCadence ? input.syncCadence !== "manual" : current.dailySyncEnabled),
-      syncCadence: input.syncCadence ?? current.syncCadence ?? (current.dailySyncEnabled ? "daily" : "manual"),
+      dailySyncEnabled,
+      syncCadence,
       selfLearningEnabled: input.selfLearningEnabled ?? current.selfLearningEnabled,
       forcedLearningEnabled: input.forcedLearningEnabled ?? current.forcedLearningEnabled,
       updatedAt: new Date().toISOString()

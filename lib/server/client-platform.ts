@@ -809,8 +809,21 @@ async function seedTongPlans(config: SupabaseConfig): Promise<void> {
   );
 }
 
+const ONBOARDING_PLANS: Record<string, { name: string; monthlyPriceCents: number; quotaBytes: number }> = {
+  free: { name: "Free Brain · 100 MB", monthlyPriceCents: 0, quotaBytes: 100 * 1024 * 1024 },
+  starter: { name: "Starter Brain · 1 GB", monthlyPriceCents: 1000, quotaBytes: 1024 ** 3 },
+  personal: { name: "Personal Brain · 10 GB", monthlyPriceCents: 2900, quotaBytes: 10 * 1024 ** 3 },
+  pro: { name: "Pro Brain · 50 GB", monthlyPriceCents: 7900, quotaBytes: 50 * 1024 ** 3 },
+  team: { name: "Team Brain · 250 GB", monthlyPriceCents: 19900, quotaBytes: 250 * 1024 ** 3 },
+  command: { name: "Command Brain · 1 TB", monthlyPriceCents: 49900, quotaBytes: 1024 ** 4 }
+};
+
 function billingFromRows(client: BrainHqClientRow, allocation: StorageAllocationRow, quotaBytes: number, usedBytes: number): ClientBillingStatus {
   const current = currentTongPlan();
+  const planId = String(client.plan_id || current.planId);
+  const knownPlan = ONBOARDING_PLANS[planId];
+  const planName = knownPlan?.name ?? (client.plan_id ? `${client.plan_id} Plan` : current.name);
+  const monthlyPriceCents = knownPlan?.monthlyPriceCents ?? current.monthlyPriceCents;
   const usagePercent = quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0;
   return {
     clientId: getClientId(),
@@ -818,9 +831,9 @@ function billingFromRows(client: BrainHqClientRow, allocation: StorageAllocation
     assistantName: client.assistant_name || getAssistantFallbackName(),
     deploymentUrl: client.deployment_url ?? defaultDeploymentUrl(),
     status: allocation.status === "active" ? client.status ?? "live" : allocation.status,
-    planId: String(client.plan_id || current.planId),
-    planName: current.name,
-    monthlyPriceCents: current.monthlyPriceCents,
+    planId,
+    planName,
+    monthlyPriceCents,
     currency: current.currency,
     storageQuotaBytes: quotaBytes,
     usedBytes,
@@ -828,7 +841,7 @@ function billingFromRows(client: BrainHqClientRow, allocation: StorageAllocation
     usagePercent,
     setupPaid: true,
     renewalLabel: "Monthly",
-    upgradePlans: tongPlans().map((plan) => ({ ...plan, current: plan.planId === current.planId }))
+    upgradePlans: tongPlans().map((plan) => ({ ...plan, current: plan.planId === planId }))
   };
 }
 
