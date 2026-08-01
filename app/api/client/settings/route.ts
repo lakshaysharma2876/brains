@@ -19,6 +19,7 @@ export async function POST(request: Request) {
   const body = (await request.json()) as {
     assistantName?: string;
     dailySyncEnabled?: boolean;
+    syncCadence?: "hourly" | "daily" | "weekly" | "manual";
     selfLearningEnabled?: boolean;
     forcedLearningEnabled?: boolean;
   };

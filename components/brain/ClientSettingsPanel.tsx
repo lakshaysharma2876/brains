@@ -25,7 +25,8 @@ import {
   UploadCloud,
   Users,
   X,
-  Zap
+  Zap,
+  LockKeyhole
 } from "lucide-react";
 
 const CLIENT_NAME = process.env.NEXT_PUBLIC_BRAINHQ_CLIENT_NAME || "Client";
@@ -65,6 +66,7 @@ type SettingsResponse = {
   settings: {
     assistantName: string;
     dailySyncEnabled: boolean;
+    syncCadence?: "hourly" | "daily" | "weekly" | "manual";
     selfLearningEnabled: boolean;
     forcedLearningEnabled: boolean;
   };
@@ -194,6 +196,7 @@ export function ClientSettingsPanel({
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [draftName, setDraftName] = useState(assistantName);
   const [dailySyncEnabled, setDailySyncEnabled] = useState(true);
+  const [syncCadence, setSyncCadence] = useState<"hourly" | "daily" | "weekly" | "manual">("daily");
   const [selfLearningEnabled, setSelfLearningEnabled] = useState(false);
   const [forcedLearningEnabled, setForcedLearningEnabled] = useState(true);
   const [forcedMemory, setForcedMemory] = useState("");
@@ -229,6 +232,8 @@ export function ClientSettingsPanel({
   const connectedCount = useMemo(() => connectors.reduce((sum, connector) => sum + (connector.accounts?.length ?? 0), 0), [connectors]);
   const uploadBytes = useMemo(() => uploadFiles.reduce((sum, file) => sum + file.size, 0), [uploadFiles]);
   const assistantLabel = draftName.trim() || DEFAULT_ASSISTANT_NAME;
+  const isPaidUser = useMemo(() => Boolean(billing && billing.planId !== "free" && billing.setupPaid), [billing]);
+  const selectedCadence = useMemo(() => syncCadence || (isPaidUser ? "daily" : "manual"), [syncCadence, isPaidUser]);
   const selectableResources = useMemo(() => resourcePicker?.resources.filter((resource) => resource.type !== "all") ?? [], [resourcePicker]);
   const visibleResources = useMemo(() => {
     const query = resourceFilter.trim().toLowerCase();
@@ -259,6 +264,7 @@ export function ClientSettingsPanel({
         }
         setDraftName(settingsJson.settings.assistantName);
         setDailySyncEnabled(settingsJson.settings.dailySyncEnabled);
+        setSyncCadence(settingsJson.settings.syncCadence ?? (settingsJson.settings.dailySyncEnabled ? "daily" : "manual"));
         setSelfLearningEnabled(settingsJson.settings.selfLearningEnabled);
         setForcedLearningEnabled(settingsJson.settings.forcedLearningEnabled);
         setConnectors(connectorsJson.connectors);
@@ -306,7 +312,13 @@ export function ClientSettingsPanel({
       const response = await fetch("/api/client/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ assistantName: draftName, dailySyncEnabled, selfLearningEnabled, forcedLearningEnabled })
+        body: JSON.stringify({
+          assistantName: draftName,
+          dailySyncEnabled: selectedCadence !== "manual",
+          syncCadence: selectedCadence,
+          selfLearningEnabled,
+          forcedLearningEnabled
+        })
       });
       if (!response.ok) {
         throw new Error("Settings could not be saved.");
@@ -314,6 +326,7 @@ export function ClientSettingsPanel({
       const json = (await response.json()) as SettingsResponse;
       setDraftName(json.settings.assistantName);
       setDailySyncEnabled(json.settings.dailySyncEnabled);
+      setSyncCadence(json.settings.syncCadence ?? (json.settings.dailySyncEnabled ? "daily" : "manual"));
       setSelfLearningEnabled(json.settings.selfLearningEnabled);
       setForcedLearningEnabled(json.settings.forcedLearningEnabled);
       onAssistantNameChange(json.settings.assistantName);
@@ -716,18 +729,144 @@ export function ClientSettingsPanel({
                 value={draftName}
               />
             </label>
-            <label className="mt-4 flex items-center justify-between gap-4 rounded-md border border-line bg-white/[0.035] p-3 text-sm">
-              <span>
-                <span className="block font-medium text-mist">Daily source refresh</span>
-                <span className="mt-1 block text-xs text-muted">Connected sources are synced and sent into memory every morning.</span>
-              </span>
-              <input
-                checked={dailySyncEnabled}
-                className="h-5 w-5 accent-[rgb(var(--color-amber))]"
-                onChange={(event) => setDailySyncEnabled(event.target.checked)}
-                type="checkbox"
-              />
-            </label>
+            <div className="mt-4 rounded-md border border-line bg-white/[0.035] p-3 text-sm">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <span className="block font-medium text-mist">Source refresh cadence</span>
+                  <span className="mt-1 block text-xs text-muted">
+                    Automated background refresh schedules (hourly, daily, weekly) are available exclusively to paid users. Free brains use manual refresh ($1.2/GB/day).
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <select
+                  className="h-10 w-full rounded-md border border-line bg-black px-3 text-xs text-mist outline-none focus:border-amber/60 disabled:opacity-50"
+                  onChange={(event) => {
+                    const value = event.target.value as "hourly" | "daily" | "weekly" | "manual";
+                    if (!isPaidUser && value !== "manual") {
+                      return;
+                    }
+                    setSyncCadence(value);
+                  }}
+                  value={selectedCadence}
+                >
+                  <option disabled={!isPaidUser} value="hourly">
+                    Hourly — $0.14/GB/day {!isPaidUser ? "(Paid users only)" : ""}
+                  </option>
+                  <option disabled={!isPaidUser} value="daily">
+                    Daily — $0.15/GB/day {!isPaidUser ? "(Paid users only)" : ""}
+                  </option>
+                  <option disabled={!isPaidUser} value="weekly">
+                    Weekly — $1/GB/day {!isPaidUser ? "(Paid users only)" : ""}
+                  </option>
+                  <option value="manual">Manual only — $1.2/GB/day</option>
+                </select>
+              </div>
+
+              {!isPaidUser ? (
+                <div className="cronPaidBanner mt-3 flex items-center gap-2 rounded-md border border-amber/30 bg-amber/[0.08] p-2.5 text-xs text-amber leading-5">
+                  <LockKeyhole className="h-4 w-4 shrink-0" />
+                  <span>
+                    Automated refresh schedules (cron) are available exclusively for paid users. Free brains use manual refresh ($1.2/GB/day). Upgrade storage to unlock automated cron cadences.
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="cadencePricingGrid mt-3 grid gap-2 sm:grid-cols-4">
+                <div
+                  className={[
+                    "cadenceCard cursor-pointer rounded-md border p-2.5 text-xs transition-colors",
+                    selectedCadence === "hourly" ? "cadenceCardSelected border-amber/60 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted",
+                    !isPaidUser ? "cadenceCardDisabled cursor-not-allowed opacity-50" : "hover:border-amber/40 hover:text-mist"
+                  ].join(" ")}
+                  onClick={() => {
+                    if (isPaidUser) setSyncCadence("hourly");
+                  }}
+                  role="button"
+                  tabIndex={isPaidUser ? 0 : -1}
+                >
+                  <div className="cadenceHeader flex items-center justify-between font-semibold">
+                    <strong>Hourly</strong>
+                    {selectedCadence === "hourly" ? (
+                      <span className="cadenceActiveBadge rounded bg-amber/20 px-1.5 py-0.5 text-[10px] text-amber">Active</span>
+                    ) : !isPaidUser ? (
+                      <span className="cadencePaidBadge rounded bg-amber/10 px-1.5 py-0.5 text-[10px] text-amber/80">Paid only</span>
+                    ) : null}
+                  </div>
+                  <p className="cadenceRate mt-1 font-bold text-amber">$0.14/GB/day</p>
+                  <small className="mt-0.5 block text-[11px] text-muted leading-tight">Every hour background sync</small>
+                </div>
+
+                <div
+                  className={[
+                    "cadenceCard cursor-pointer rounded-md border p-2.5 text-xs transition-colors",
+                    selectedCadence === "daily" ? "cadenceCardSelected border-amber/60 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted",
+                    !isPaidUser ? "cadenceCardDisabled cursor-not-allowed opacity-50" : "hover:border-amber/40 hover:text-mist"
+                  ].join(" ")}
+                  onClick={() => {
+                    if (isPaidUser) setSyncCadence("daily");
+                  }}
+                  role="button"
+                  tabIndex={isPaidUser ? 0 : -1}
+                >
+                  <div className="cadenceHeader flex items-center justify-between font-semibold">
+                    <strong>Daily</strong>
+                    {selectedCadence === "daily" ? (
+                      <span className="cadenceActiveBadge rounded bg-amber/20 px-1.5 py-0.5 text-[10px] text-amber">Active</span>
+                    ) : !isPaidUser ? (
+                      <span className="cadencePaidBadge rounded bg-amber/10 px-1.5 py-0.5 text-[10px] text-amber/80">Paid only</span>
+                    ) : null}
+                  </div>
+                  <p className="cadenceRate mt-1 font-bold text-amber">$0.15/GB/day</p>
+                  <small className="mt-0.5 block text-[11px] text-muted leading-tight">Standard daily memory sync</small>
+                </div>
+
+                <div
+                  className={[
+                    "cadenceCard cursor-pointer rounded-md border p-2.5 text-xs transition-colors",
+                    selectedCadence === "weekly" ? "cadenceCardSelected border-amber/60 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted",
+                    !isPaidUser ? "cadenceCardDisabled cursor-not-allowed opacity-50" : "hover:border-amber/40 hover:text-mist"
+                  ].join(" ")}
+                  onClick={() => {
+                    if (isPaidUser) setSyncCadence("weekly");
+                  }}
+                  role="button"
+                  tabIndex={isPaidUser ? 0 : -1}
+                >
+                  <div className="cadenceHeader flex items-center justify-between font-semibold">
+                    <strong>Weekly</strong>
+                    {selectedCadence === "weekly" ? (
+                      <span className="cadenceActiveBadge rounded bg-amber/20 px-1.5 py-0.5 text-[10px] text-amber">Active</span>
+                    ) : !isPaidUser ? (
+                      <span className="cadencePaidBadge rounded bg-amber/10 px-1.5 py-0.5 text-[10px] text-amber/80">Paid only</span>
+                    ) : null}
+                  </div>
+                  <p className="cadenceRate mt-1 font-bold text-amber">$1/GB/day</p>
+                  <small className="mt-0.5 block text-[11px] text-muted leading-tight">Weekly batch updates</small>
+                </div>
+
+                <div
+                  className={[
+                    "cadenceCard cursor-pointer rounded-md border p-2.5 text-xs transition-colors",
+                    selectedCadence === "manual" ? "cadenceCardSelected border-amber/60 bg-amber/15 text-mist" : "border-line bg-black/20 text-muted",
+                    "hover:border-amber/40 hover:text-mist"
+                  ].join(" ")}
+                  onClick={() => setSyncCadence("manual")}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="cadenceHeader flex items-center justify-between font-semibold">
+                    <strong>Manual only</strong>
+                    {selectedCadence === "manual" ? (
+                      <span className="cadenceActiveBadge rounded bg-amber/20 px-1.5 py-0.5 text-[10px] text-amber">Active</span>
+                    ) : null}
+                  </div>
+                  <p className="cadenceRate mt-1 font-bold text-amber">$1.2/GB/day</p>
+                  <small className="mt-0.5 block text-[11px] text-muted leading-tight">On-demand sync when requested</small>
+                </div>
+              </div>
+            </div>
             <div className="mt-4 rounded-md border border-line bg-white/[0.035] p-3">
               <div className="flex items-start gap-3">
                 <BrainCircuit className="mt-0.5 h-4 w-4 shrink-0 text-amber" />

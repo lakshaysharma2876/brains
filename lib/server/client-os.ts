@@ -12,6 +12,7 @@ export interface ClientOsSettings {
   clientId: string;
   assistantName: string;
   dailySyncEnabled: boolean;
+  syncCadence?: "hourly" | "daily" | "weekly" | "manual";
   selfLearningEnabled: boolean;
   forcedLearningEnabled: boolean;
   updatedAt: string;
@@ -305,11 +306,12 @@ export interface ClientOsSettings {
         client_id: string;
         assistant_name: string | null;
         daily_sync_enabled: boolean | null;
+        sync_cadence?: string | null;
         self_learning_enabled: boolean | null;
         forced_learning_enabled: boolean | null;
         updated_at: string | null;
       }>>(
-        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,self_learning_enabled,forced_learning_enabled,updated_at&limit=1`,
+        `/rest/v1/client_os_settings?client_id=eq.${encodeURIComponent(clientId)}&select=client_id,assistant_name,daily_sync_enabled,sync_cadence,self_learning_enabled,forced_learning_enabled,updated_at&limit=1`,
         { method: "GET" },
         supabase
       );
@@ -319,6 +321,7 @@ export interface ClientOsSettings {
           clientId: row.client_id,
           assistantName: normalizeAssistantName(row.assistant_name),
           dailySyncEnabled: row.daily_sync_enabled ?? true,
+          syncCadence: (["hourly", "daily", "weekly", "manual"].includes(row.sync_cadence ?? "") ? row.sync_cadence : row.daily_sync_enabled === false ? "manual" : "daily") as "hourly" | "daily" | "weekly" | "manual",
           selfLearningEnabled: row.self_learning_enabled ?? false,
           forcedLearningEnabled: row.forced_learning_enabled ?? true,
           updatedAt: row.updated_at ?? new Date().toISOString()
@@ -332,6 +335,7 @@ export interface ClientOsSettings {
   export async function saveClientSettings(input: {
     assistantName?: string;
     dailySyncEnabled?: boolean;
+    syncCadence?: "hourly" | "daily" | "weekly" | "manual";
     selfLearningEnabled?: boolean;
     forcedLearningEnabled?: boolean;
   }): Promise<ClientOsSettings> {
@@ -340,7 +344,8 @@ export interface ClientOsSettings {
     const settings: ClientOsSettings = {
       clientId,
       assistantName: normalizeAssistantName(input.assistantName ?? current.assistantName),
-      dailySyncEnabled: input.dailySyncEnabled ?? current.dailySyncEnabled,
+      dailySyncEnabled: input.dailySyncEnabled ?? (input.syncCadence ? input.syncCadence !== "manual" : current.dailySyncEnabled),
+      syncCadence: input.syncCadence ?? current.syncCadence ?? (current.dailySyncEnabled ? "daily" : "manual"),
       selfLearningEnabled: input.selfLearningEnabled ?? current.selfLearningEnabled,
       forcedLearningEnabled: input.forcedLearningEnabled ?? current.forcedLearningEnabled,
       updatedAt: new Date().toISOString()
@@ -358,6 +363,7 @@ export interface ClientOsSettings {
               client_id: settings.clientId,
               assistant_name: settings.assistantName,
               daily_sync_enabled: settings.dailySyncEnabled,
+              sync_cadence: settings.syncCadence,
               self_learning_enabled: settings.selfLearningEnabled,
               forced_learning_enabled: settings.forcedLearningEnabled,
               updated_at: settings.updatedAt
@@ -2044,12 +2050,16 @@ export interface ClientOsSettings {
         clientId: getClientId(),
         assistantName: getAssistantFallbackName(),
         dailySyncEnabled: true,
+        syncCadence: "daily",
         selfLearningEnabled: false,
         forcedLearningEnabled: true,
         updatedAt: new Date().toISOString()
       },
       connections: []
     };
+    if (!localState.settings.syncCadence) {
+      localState.settings.syncCadence = localState.settings.dailySyncEnabled ? "daily" : "manual";
+    }
     return localState;
   }
 
