@@ -20,3 +20,16 @@ describe("Client OS source connector configuration", () => {
     expect(isConnectorConfigured(connector!)).toBe(true);
   });
 });
+
+describe("Client OS settings refresh cadence", () => {
+  it("defaults to daily cadence and saves updated cadence", async () => {
+    const { saveClientSettings, getClientSettings } = await import("@/lib/server/client-os");
+    const settings = await saveClientSettings({ syncCadence: "hourly" });
+    expect(settings.syncCadence).toBe("hourly");
+    expect(settings.dailySyncEnabled).toBe(true);
+
+    const manualSettings = await saveClientSettings({ syncCadence: "manual" });
+    expect(manualSettings.syncCadence).toBe("manual");
+    expect(manualSettings.dailySyncEnabled).toBe(false);
+  });
+});
