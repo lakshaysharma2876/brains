@@ -1,6 +1,6 @@
 # Second Brain Platform..
 
-Open-source vector database and visual knowledge-base platform created by Misty Interactive Studios Inc for the Tong Guan client corpus..
+Open-source vector database and visual knowledge-base platform created by Misty Interactive Studios Inc.
 
 The app is a standalone Next.js web app designed for Vercel. It does not ship synthetic memories. A private offline ingestion job streams Tong Guan's Gmail export, chunks messages, creates embeddings, extracts sent-email training examples and style profile data, writes a private brain index, and the deployed app loads that index before answering memory questions.
 
