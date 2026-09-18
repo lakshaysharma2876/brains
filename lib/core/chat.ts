@@ -29,8 +29,7 @@ export interface ChatResponse {
   cost: CostEstimate;
 }
 
-//temperature
-const MIN_STRONG_RETRIEVAL_SCORE = 0.7;
+const MIN_STRONG_RETRIEVAL_SCORE = 0.3;
 
 export function createChatResponse({ question, documents, chunks, graph, model = "gpt-5.5" }: ChatRequest): ChatResponse {
   const assistantName = process.env.BRAINHQ_ASSISTANT_NAME ?? process.env.NEXT_PUBLIC_BRAINHQ_ASSISTANT_NAME ?? "Personal Assistant";

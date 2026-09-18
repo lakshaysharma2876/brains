@@ -1,11 +1,23 @@
 import { NextResponse } from "next/server";
 import { clearTongAuthCookie, isTongClientAuthorized, legacyPassphraseAccessEnabled, tongAuthCookie, verifyClientMfaAccessToken, verifyLegacyClientPassphrase } from "@/lib/server/client-auth";
+import { getClientSettings } from "@/lib/server/client-os";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  return NextResponse.json({ authenticated: isTongClientAuthorized(request), legacyPassphraseEnabled: legacyPassphraseAccessEnabled() });
+  let brainName = "Second Brain";
+  try {
+    const settings = await getClientSettings();
+    if (settings?.assistantName) {
+      brainName = settings.assistantName;
+    }
+  } catch {}
+  return NextResponse.json({ 
+    authenticated: isTongClientAuthorized(request), 
+    legacyPassphraseEnabled: legacyPassphraseAccessEnabled(),
+    brainName
+  });
 }
 
 export async function POST(request: Request) {

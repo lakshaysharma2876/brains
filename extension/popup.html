@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BrainHQ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500;1,6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="logo-mark">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="2" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="2" y="13.5" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="13.5" width="8.5" height="8.5" rx="3.5" />
+          </svg>
+        </div>
+        <div class="brand-names">
+          <span class="brand-title">BrainHQ</span>
+          <span class="brand-divider">/</span>
+          <span id="client-brain-name" class="client-brain-name" title="Client Brain">My Brain</span>
+        </div>
+        <div class="status-dot-wrapper" tabindex="0" aria-label="Connection Status">
+          <span id="connection-status" class="status-dot dot-yellow"></span>
+          <div id="status-tooltip" class="status-tooltip">Unavailable</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-theme-toggle" class="header-icon-btn" title="Toggle Dark/Bright Theme">
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+        <button id="btn-open-sidepanel" class="header-icon-btn" title="Open Side Panel">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>
+          </svg>
+        </button>
+        <button id="btn-open-options" class="header-icon-btn" title="Settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Nav Pills -->
+    <nav class="nav-pills">
+      <button class="pill-btn active" data-tab="ask">Ask</button>
+      <button class="pill-btn" data-tab="summarize">Summarize</button>
+      <button class="pill-btn" data-tab="rewrite">Rewrite</button>
+      <button class="pill-btn" data-tab="remember">Remember</button>
+    </nav>
+
+    <!-- Tab Panels Container -->
+    <main class="tab-panels">
+      <!-- PANEL: ASK -->
+      <section id="panel-ask" class="tab-panel active">
+        <!-- Hero Section (Visible in idle state) -->
+        <div id="ask-hero" class="hero-section">
+          <h1 class="hero-headline">
+            Your mind<br>
+            has a <em>second<br>floor.</em>
+          </h1>
+          <p class="hero-subtext">Ask, analyze, summarize or save anything from this page.</p>
+        </div>
+
+        <!-- Chat Stream Section (Appears when interacting) -->
+        <div id="chat-stream-container" class="chat-stream-container hidden">
+          <div class="chat-header-bar">
+            <span class="chat-title">Conversation</span>
+            <button id="btn-reset-chat" class="micro-btn" title="New question">New Chat</button>
+          </div>
+          <div id="chat-messages" class="chat-messages">
+            <!-- Messages inserted dynamically -->
+          </div>
+        </div>
+
+        <!-- Quick Starters (in idle state) -->
+        <div id="ask-starters" class="quick-starters">
+          <button id="btn-prompt-page" class="starter-chip">What is this page about?</button>
+          <button id="btn-prompt-summarize" class="starter-chip">Key takeaways</button>
+          <button id="btn-prompt-connections" class="starter-chip">Connect to my brain</button>
+        </div>
+
+        <!-- Ask Input Box -->
+        <div class="ask-input-card">
+          <input 
+            type="text" 
+            id="chat-input" 
+            class="ask-input" 
+            placeholder="Ask anything about this page..." 
+            autocomplete="off"
+          />
+          <button id="btn-chat-send" class="ask-send-btn" title="Ask Brain">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- PANEL: SUMMARIZE -->
+      <section id="panel-summarize" class="tab-panel">
+        <div class="panel-inner">
+          <div class="section-title-wrap">
+            <h2 class="section-title">Smart Summary</h2>
+            <p class="section-desc">Distill core arguments, facts, and actionable insights.</p>
+          </div>
+
+          <div class="summary-presets">
+            <button class="preset-chip active" data-format="bullets">Key Takeaways</button>
+            <button class="preset-chip" data-format="executive">Executive Brief</button>
+            <button class="preset-chip" data-format="action">Action Items</button>
+          </div>
+
+          <div class="summary-actions-row">
+            <button id="btn-summarize-page" class="action-btn primary">
+              <span>Summarize Entire Page</span>
+            </button>
+            <button id="btn-summarize-selection" class="action-btn secondary">
+              <span>Summarize Selection</span>
+            </button>
+          </div>
+
+          <div id="summary-result-card" class="result-card hidden">
+            <div class="result-header">
+              <span class="result-label">Summary</span>
+              <div class="result-actions">
+                <button id="btn-copy-summary" class="mini-tool-btn" title="Copy to clipboard">Copy</button>
+                <button id="btn-save-summary-brain" class="mini-tool-btn" title="Save as memory">Save</button>
+              </div>
+            </div>
+            <div id="summary-content" class="result-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL: REWRITE -->
+      <section id="panel-rewrite" class="tab-panel">
+        <div class="panel-inner">
+          <div class="section-title-wrap">
+            <h2 class="section-title">Refine & Rewrite</h2>
+            <p class="section-desc">Elevate your thoughts, draft clearer prose, or polish tone.</p>
+          </div>
+
+          <textarea 
+            id="rewrite-input" 
+            class="clean-textarea" 
+            rows="3" 
+            placeholder="Selected text on the page automatically loads here, or paste text to refine..."
+          ></textarea>
+
+          <div class="rewrite-tones">
+            <button class="tone-chip active" data-tone="clearer">Clear & Concise</button>
+            <button class="tone-chip" data-tone="persuasive">Persuasive</button>
+            <button class="tone-chip" data-tone="academic">Analytical</button>
+            <button class="tone-chip" data-tone="punchy">Punchy</button>
+          </div>
+
+          <button id="btn-execute-rewrite" class="action-btn primary full-width">
+            <span>Rewrite with Brain AI</span>
+          </button>
+
+          <div id="rewrite-result-card" class="result-card hidden">
+            <div class="result-header">
+              <span class="result-label">Rewritten Output</span>
+              <button id="btn-copy-rewrite" class="mini-tool-btn">Copy</button>
+            </div>
+            <div id="rewrite-content" class="result-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL: REMEMBER (CAPTURE) -->
+      <section id="panel-remember" class="tab-panel">
+        <div class="panel-inner">
+          <!-- Active Page Preview Card -->
+          <div class="meta-preview-card">
+            <div class="meta-header">
+              <img id="page-favicon" src="icons/icon16.png" class="meta-favicon" alt="">
+              <span id="page-title" class="meta-title">Loading current tab...</span>
+            </div>
+            <span id="page-url" class="meta-url">https://...</span>
+          </div>
+
+          <!-- Captured Excerpt -->
+          <div class="input-block">
+            <div class="input-block-header">
+              <label for="capture-text" class="input-label">Excerpt / Selection</label>
+              <span id="selection-count" class="input-meta">0 chars</span>
+            </div>
+            <textarea id="capture-text" class="clean-textarea" rows="2" placeholder="Highlight text on webpage or type excerpt..."></textarea>
+          </div>
+
+          <!-- Note & Context -->
+          <div class="input-block">
+            <label for="capture-note" class="input-label">Your Thoughts / Notes</label>
+            <textarea id="capture-note" class="clean-textarea" rows="2" placeholder="Why is this important? Add tags or personal reflections..."></textarea>
+          </div>
+
+          <!-- Options Row -->
+          <div class="split-row">
+            <div class="input-block flex-1">
+              <label for="capture-tags" class="input-label">Tags</label>
+              <input type="text" id="capture-tags" class="clean-input" placeholder="#ideas, #research" />
+            </div>
+            <div class="input-block flex-1">
+              <label for="capture-type" class="input-label">Save To</label>
+              <select id="capture-type" class="clean-select">
+                <option value="memory">🧠 Memory</option>
+                <option value="document">📑 Document</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="btn-save-capture" class="action-btn primary full-width">
+            <span class="btn-spinner hidden"></span>
+            <span class="btn-text">Remember to Brain</span>
+          </button>
+
+          <div id="capture-alert" class="status-alert hidden"></div>
+
+          <!-- Recent Clips Collapsible -->
+          <div class="recent-captures-wrap">
+            <div class="recent-captures-bar">
+              <span class="recent-heading">Recent Memories</span>
+              <button id="btn-clear-recent" class="link-btn">Clear</button>
+            </div>
+            <div id="recent-list" class="recent-list">
+              <div class="empty-state">No recent memories yet.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="footer-dots" title="BrainHQ Connected">
+        <span class="dot dot-purple"></span>
+        <span class="dot dot-lime"></span>
+        <span class="dot dot-coral"></span>
+      </div>
+      <span class="footer-tag">PRIVATE BY DESIGN</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BrainHQ Settings</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500;1,6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="options-container">
+    <!-- Header -->
+    <header class="options-header">
+      <div class="brand">
+        <div class="logo-mark">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="2" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="2" y="13.5" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="13.5" width="8.5" height="8.5" rx="3.5" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">BrainHQ Settings</h1>
+          <p class="brand-subtitle">Configuration & AI Sync Preferences</p>
+        </div>
+      </div>
+      <button id="btn-theme-toggle" class="options-theme-btn" title="Toggle Dark/Bright Theme">
+        <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+        </svg>
+        <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Main Settings Form -->
+    <main class="settings-grid">
+      <!-- Section 1: Server Connection -->
+      <section class="card">
+        <h2 class="card-title">🌐 Server Connection</h2>
+        <p class="card-desc">Connect the extension to your local development instance or deployed Second Brain platform.</p>
+
+        <div class="form-group">
+          <label for="brain-url" class="form-label">Brain Instance URL</label>
+          <input type="url" id="brain-url" class="form-input" placeholder="http://localhost:3000" required>
+          <span class="form-hint">E.g., <code>http://localhost:3000</code> or <code>https://your-second-brain.vercel.app</code></span>
+        </div>
+
+        <div class="form-group">
+          <label for="brain-name" class="form-label">Client Brain Name</label>
+          <input type="text" id="brain-name" class="form-input" placeholder="My Brain">
+          <span class="form-hint">Displayed in the header next to BrainHQ (e.g., <code>Krish's Brain</code> or <code>Main Brain</code>).</span>
+        </div>
+
+        <div class="form-group">
+          <label for="passphrase" class="form-label">Client Passphrase / 2FA Auth Token / API Secret</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="password" id="passphrase" class="form-input" style="flex: 1;" placeholder="Paste 2FA Auth Token, CLIENT_ADMIN_API_TOKEN, or Passphrase">
+            <button type="button" id="btn-detect-token" class="secondary-btn" title="Import 2FA session from your open browser tab">
+              🔐 Auto-detect 2FA
+            </button>
+          </div>
+          <span class="form-hint">For 2FA-enabled brains, enter your <code>CLIENT_ADMIN_API_TOKEN</code> or click <strong>Auto-detect 2FA</strong> after logging in to your Brain in Chrome.</span>
+        </div>
+
+        <div class="connection-test-row">
+          <button type="button" id="btn-test-connection" class="secondary-btn">
+            ⚡ Test Connection
+          </button>
+          <span id="test-result" class="test-result-badge hidden"></span>
+        </div>
+      </section>
+
+      <!-- Section 2: Custom API Key -->
+      <section class="card">
+        <h2 class="card-title">🔑 AI Provider & Custom API Key</h2>
+        <p class="card-desc">Add your own OpenAI or LLM API key directly here. It will automatically sync to your Brain instance so you don't have to visit your web dashboard.</p>
+
+        <div class="form-group">
+          <label for="api-key" class="form-label">OpenAI API Key</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="password" id="api-key" class="form-input" style="flex: 1;" placeholder="sk-proj-... or sk-..." autocomplete="off">
+            <button type="button" id="btn-toggle-key" class="secondary-btn" style="padding: 0 12px; font-size: 12px;" title="Show or hide API key">
+              👁️ Show
+            </button>
+          </div>
+          <span class="form-hint">Starts with <code>sk-</code>. Saved securely in your extension and synced to your Brain instance for unlimited queries.</span>
+        </div>
+
+        <div class="connection-test-row">
+          <button type="button" id="btn-sync-key" class="secondary-btn">
+            ⚡ Validate & Sync to Brain
+          </button>
+          <span id="api-key-status" class="test-result-badge hidden"></span>
+        </div>
+      </section>
+
+      <!-- Section 3: AI & Capture Defaults -->
+      <section class="card">
+        <h2 class="card-title">⚙️ AI & Capture Preferences</h2>
+        <p class="card-desc">Customize default models and clipping behavior.</p>
+
+        <div class="form-group">
+          <label for="default-model" class="form-label">Default AI Model</label>
+          <select id="default-model" class="form-select">
+            <option value="gpt-5.5">gpt-5.5 (Recommended - Grounded style synthesis)</option>
+            <option value="gpt-4o">gpt-4o</option>
+            <option value="o3-mini">o3-mini</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="default-save-type" class="form-label">Default Clip Destination</label>
+          <select id="default-save-type" class="form-select">
+            <option value="memory">🧠 Quick Durable Memory (/api/client/memories)</option>
+            <option value="document">📑 Knowledge Base Document (/api/brain/import)</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Section 3: Keyboard Shortcuts -->
+      <section class="card">
+        <h2 class="card-title">⌨️ Keyboard Shortcuts</h2>
+        <p class="card-desc">Quick shortcuts to access BrainHQ without lifting your hands.</p>
+
+        <div class="shortcuts-table">
+          <div class="shortcut-row">
+            <span class="shortcut-desc">Open Quick BrainHQ Popup</span>
+            <kbd class="shortcut-key">Alt + Shift + B</kbd>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-desc">Open Side Panel Companion</span>
+            <kbd class="shortcut-key">Alt + Shift + S</kbd>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-desc">Quick Save Active Selection</span>
+            <kbd class="shortcut-key">Alt + Shift + C</kbd>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Save Bar & Signature Footer -->
+    <div class="action-bar">
+      <div class="footer-dots">
+        <span class="dot dot-purple"></span>
+        <span class="dot dot-lime"></span>
+        <span class="dot dot-coral"></span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <span id="save-status" class="save-status-msg"></span>
+        <button type="button" id="btn-save-settings" class="primary-btn">
+          Save Settings
+        </button>
+      </div>
+    </div>
+
+    <div class="options-bottom-tag">
+      <span>PRIVATE BY DESIGN</span>
+    </div>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

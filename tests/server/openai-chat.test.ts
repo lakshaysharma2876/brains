@@ -97,4 +97,40 @@ describe("OpenAI response helpers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ authorization: "Bearer sk-test-key" });
   });
+
+  it("generates an answer when citations is empty using OpenAI chat completions", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: "I am ready to help you with your question."
+            }
+          }
+        ],
+        usage: { prompt_tokens: 20, completion_tokens: 10 }
+      })
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const clientOsModule = await import("@/lib/server/client-os");
+    vi.spyOn(clientOsModule, "getOpenAIApiKey").mockResolvedValue("sk-test-key");
+
+    const { generateGroundedAnswer } = await import("@/lib/server/openai-chat");
+
+    const result = await generateGroundedAnswer({
+      question: "Hello, what can you do?",
+      citations: [],
+      styleProfile: null,
+      skills: [],
+      model: "gpt-5.5"
+    });
+
+    expect(result).not.toBeNull();
+    expect(result?.answer).toBe("I am ready to help you with your question.");
+    expect(result?.inputTokens).toBe(20);
+    expect(result?.outputTokens).toBe(10);
+  });
 });

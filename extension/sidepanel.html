@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BrainHQ - Companion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500;1,6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="sidepanel-container">
+    <!-- Header -->
+    <header class="sidepanel-header">
+      <div class="brand">
+        <div class="logo-mark">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="2" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="2" width="8.5" height="8.5" rx="3.5" />
+            <rect x="2" y="13.5" width="8.5" height="8.5" rx="3.5" />
+            <rect x="13.5" y="13.5" width="8.5" height="8.5" rx="3.5" />
+          </svg>
+        </div>
+        <div class="brand-names">
+          <span class="brand-title">BrainHQ</span>
+          <span class="brand-divider">/</span>
+          <span id="sidepanel-client-brain-name" class="client-brain-name" title="Client Brain">My Brain</span>
+        </div>
+        <div class="status-dot-wrapper" tabindex="0" aria-label="Connection Status">
+          <span id="sidepanel-status-dot" class="status-dot dot-yellow"></span>
+          <div id="sidepanel-status-tooltip" class="status-tooltip">Unavailable</div>
+        </div>
+      </div>
+      <div class="header-controls">
+        <button id="btn-theme-toggle" class="icon-button" title="Toggle Dark/Bright Theme">
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+        <select id="model-selector" class="model-select" title="Select Chat Model">
+          <option value="gpt-5.5">gpt-5.5</option>
+          <option value="gpt-4o">gpt-4o</option>
+          <option value="o3-mini">o3-mini</option>
+        </select>
+        <button id="btn-open-settings" class="icon-button" title="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Tab Banner -->
+    <div id="active-tab-banner" class="active-tab-banner">
+      <div class="banner-left">
+        <span class="pulse-dot"></span>
+        <span id="current-tab-name" class="tab-name">Reading: Active Page</span>
+      </div>
+      <button id="btn-clip-page" class="mini-clip-btn" title="Quick Clip this Page">
+        Remember
+      </button>
+    </div>
+
+    <!-- Editorial Mini Hero -->
+    <div class="sidepanel-hero-bar">
+      <h2 class="sidepanel-hero-heading">Your mind has a <em>second floor.</em></h2>
+      <p class="sidepanel-hero-sub">Query across this webpage and your connected knowledge graph.</p>
+    </div>
+
+    <!-- Messages Area -->
+    <div id="sidepanel-messages" class="messages-area">
+      <div class="message-bubble ai system-intro">
+        <div class="bubble-header">
+          <span>BrainHQ Assistant</span>
+        </div>
+        <p>I'm your research and synthesis companion. Ask any question about this webpage, extract key takeaways, or discover connections to your saved memories.</p>
+      </div>
+    </div>
+
+    <!-- Input Footer -->
+    <footer class="sidepanel-input-container">
+      <div class="quick-chips">
+        <button id="chip-analyze-page" class="chip">Analyze this page</button>
+        <button id="chip-find-connections" class="chip">Find brain connections</button>
+        <button id="chip-save-insights" class="chip">Save key insight</button>
+      </div>
+
+      <div class="input-card">
+        <textarea id="sidepanel-input" class="chat-textarea" rows="2" placeholder="Ask anything about this page..."></textarea>
+        <button id="btn-sidepanel-send" class="send-button" title="Send (Enter)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+            <polyline points="12 5 19 12 12 19"></polyline>
+          </svg>
+        </button>
+      </div>
+      
+      <div class="sidepanel-footer-bottom">
+        <div class="footer-dots">
+          <span class="dot dot-purple"></span>
+          <span class="dot dot-lime"></span>
+          <span class="dot dot-coral"></span>
+        </div>
+        <span class="footer-tag">PRIVATE BY DESIGN</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

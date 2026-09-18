@@ -23,6 +23,12 @@ export interface GroundedAnswer {
 
 type OpenAIResponse = {
   output_text?: string;
+  choices?: Array<{
+    message?: {
+      role?: string;
+      content?: string;
+    };
+  }>;
   output?: Array<{
     type?: string;
     content?: Array<{ text?: string }>;
@@ -38,6 +44,8 @@ type OpenAIResponse = {
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
+    prompt_tokens?: number;
+    completion_tokens?: number;
   };
   error?: unknown;
 };
@@ -53,6 +61,18 @@ async function resolveOpenAIApiKey(): Promise<string | null> {
   return envKey || null;
 }
 
+function resolveModelName(model: string): string {
+  if (process.env.OPENAI_CHAT_MODEL) {
+    return process.env.OPENAI_CHAT_MODEL;
+  }
+  const map: Record<string, string> = {
+    "gpt-5.5": "gpt-4o",
+    "gpt-5.4": "gpt-4o",
+    "gpt-5.4-mini": "gpt-4o-mini"
+  };
+  return map[model] ?? model ?? "gpt-4o";
+}
+
 export async function generateGroundedAnswer({
   question,
   citations,
@@ -62,14 +82,16 @@ export async function generateGroundedAnswer({
   chatMemory
 }: GroundedAnswerRequest): Promise<GroundedAnswer | null> {
   const apiKey = await resolveOpenAIApiKey();
-  if (!apiKey || citations.length === 0) {
+  if (!apiKey) {
     return null;
   }
 
-  const modelName = process.env.OPENAI_CHAT_MODEL ?? model;
+  const modelName = resolveModelName(process.env.OPENAI_CHAT_MODEL ?? model);
   const assistantName = getAssistantFallbackName();
   const clientName = getClientName();
   const liveSources = getSourceConnectors();
+  const hasCitations = citations.length > 0;
+
   const system = [
     `You are ${assistantName}, ${clientName}'s private second brain for their team.`,
     `You should naturally remember that you are ${clientName}'s second brain, and your assistant name is ${assistantName}.`,
@@ -77,21 +99,28 @@ export async function generateGroundedAnswer({
     "Lead with the answer in natural language. Use clear sentences, contractions when they fit, and a warm but unforced tone.",
     "Do not narrate your retrieval process, mention being an AI, recite caveats, or use stiff labels unless the user asks for them.",
     "Do not pretend to know the user personally beyond the available memory. Be candid when the memories are thin.",
-    "Answer factual archive questions only from the retrieved source memories provided by the app.",
+    hasCitations
+      ? "Answer factual archive questions primarily from the retrieved source memories provided below. Keep factual claims grounded in retrieved memories."
+      : "No direct matching memory records were found for this query in the private brain archive. Answer the question helpfully using your general reasoning and knowledge as the second brain assistant. If the user is specifically asking for private personal/project records that are not in memory, let them know naturally without being robotic.",
     "If the user asks about this chat or what was discussed earlier in the conversation, answer from conversation memory and identify it as chat context.",
     "Conversation memory contains prior turns before the current user question. Do not answer chat-recall questions with the current question itself.",
-    "If the sources do not contain the answer, say that directly.",
     "Use conversation memory only to understand the user's current thread, preferences, and pronouns. Do not treat chat memory as source evidence.",
     `When style profile data exists, write in ${clientName}'s observed concise style, but do not invent facts.`,
     "Include practical next actions when the sources support them.",
-    `You have access to all the linked live sources that you can view from ${liveSources} from the settings section, you should be able to query these sources according to ${clientName} questions and answer them properly`,
-  ].join(" ");
-  const memoryText = citations
-    .map(
-      (citation, index) =>
-        `[${index + 1}] ${citation.title}\nSource: ${citation.sourceName}\nScore: ${citation.score}\nExcerpt: ${citation.excerpt}`
-    )
-    .join("\n\n");
+    liveSources && liveSources.length > 0
+      ? `You have access to all the linked live sources that you can view from ${liveSources.join(", ")} from the settings section, you should be able to query these sources according to ${clientName}'s questions and answer them properly.`
+      : ""
+  ].filter(Boolean).join(" ");
+
+  const memoryText = hasCitations
+    ? citations
+        .map(
+          (citation, index) =>
+            `[${index + 1}] ${citation.title}\nSource: ${citation.sourceName}\nScore: ${citation.score}\nExcerpt: ${citation.excerpt}`
+        )
+        .join("\n\n")
+    : "No direct archive memories matched this query.";
+
   const prompt = [
     `Question: ${question}`,
     "",
@@ -108,13 +137,7 @@ export async function generateGroundedAnswer({
     memoryText
   ].join("\n");
 
-  const json = await callResponsesApi(apiKey, {
-    model: modelName,
-    input: [
-      { role: "system", content: system },
-      { role: "user", content: prompt }
-    ]
-  });
+  const json = await callOpenAIChatApi(apiKey, modelName, system, prompt);
   if (!json) {
     return null;
   }
@@ -126,8 +149,8 @@ export async function generateGroundedAnswer({
 
   return {
     answer,
-    inputTokens: json.usage?.input_tokens ?? estimateTokens(`${system}\n${prompt}`),
-    outputTokens: json.usage?.output_tokens ?? estimateTokens(answer)
+    inputTokens: json.usage?.prompt_tokens ?? json.usage?.input_tokens ?? estimateTokens(`${system}\n${prompt}`),
+    outputTokens: json.usage?.completion_tokens ?? json.usage?.output_tokens ?? estimateTokens(answer)
   };
 }
 
@@ -225,26 +248,68 @@ export function parseFileSearchCitations(json: OpenAIResponse): ChatCitation[] {
   );
 }
 
-async function callResponsesApi(apiKey: string, body: Record<string, unknown>): Promise<OpenAIResponse | null> {
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      "content-type": "application/json"
-    },
-    body: JSON.stringify(body)
-  });
-  const json = (await response.json()) as OpenAIResponse;
-  if (!response.ok) {
-    console.warn("OpenAI response failed", response.status, json.error);
+async function callOpenAIChatApi(
+  apiKey: string,
+  modelName: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<OpenAIResponse | null> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        model: modelName,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        temperature: 0.7
+      })
+    });
+    const json = (await response.json()) as OpenAIResponse;
+    if (!response.ok) {
+      console.warn("OpenAI chat completion failed", response.status, json?.error);
+      return null;
+    }
+    return json;
+  } catch (error) {
+    console.warn("OpenAI chat network error", error);
     return null;
   }
-  return json;
 }
 
-function extractText(json: { output_text?: string; output?: Array<{ content?: Array<{ text?: string }> }> }): string {
+async function callResponsesApi(apiKey: string, body: Record<string, unknown>): Promise<OpenAIResponse | null> {
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+    const json = (await response.json()) as OpenAIResponse;
+    if (!response.ok) {
+      console.warn("OpenAI response failed", response.status, json.error);
+      return null;
+    }
+    return json;
+  } catch (error) {
+    console.warn("OpenAI response network error", error);
+    return null;
+  }
+}
+
+function extractText(json: OpenAIResponse): string {
   if (json.output_text) {
     return json.output_text;
+  }
+  if (json.choices?.[0]?.message?.content) {
+    return json.choices[0].message.content;
   }
   return json.output?.flatMap((item) => item.content ?? []).map((content) => content.text ?? "").join("\n") ?? "";
 }

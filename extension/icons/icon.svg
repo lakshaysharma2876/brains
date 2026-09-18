@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="brainPebbleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#f1f5f9" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded plate -->
+  <rect width="128" height="128" rx="28" fill="#0a0f1d" />
+
+  <!-- 4 Pebble Cluster (Second Brain Brand Icon) -->
+  <!-- Top-Left Circle -->
+  <circle cx="40" cy="38" r="26" fill="url(#brainPebbleGrad)" />
+
+  <!-- Top-Right Pebble -->
+  <path d="M 86 16 C 98 16, 114 26, 114 42 C 114 56, 106 66, 92 66 C 78 66, 68 56, 68 40 C 68 24, 76 16, 86 16 Z" fill="url(#brainPebbleGrad)" />
+
+  <!-- Bottom-Left Pebble -->
+  <path d="M 40 62 C 54 62, 62 72, 62 88 C 62 104, 52 112, 38 112 C 24 112, 14 98, 14 84 C 14 70, 26 62, 40 62 Z" fill="url(#brainPebbleGrad)" />
+
+  <!-- Bottom-Right Circle -->
+  <circle cx="88" cy="90" r="26" fill="url(#brainPebbleGrad)" />
+</svg>

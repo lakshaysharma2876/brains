@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isTongClientAuthorized } from "@/lib/server/client-auth";
 import { loadChatMemoryContext, normalizeClientHistory, rememberChatTurn, type ChatMemoryContext } from "@/lib/server/chat-memory";
 import { getBrainStore, isChatModel } from "@/lib/server/store";
-import { getClientChatAccess, recordChatUsageEvent } from "@/lib/server/client-os";
+import { getClientChatAccess, recordChatUsageEvent, saveOpenAIApiKey } from "@/lib/server/client-os";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,9 +22,16 @@ export async function POST(request: Request) {
   if (!isTongClientAuthorized(request)) {
     return NextResponse.json({ error: "MFA-secured client session required." }, { status: 401 });
   }
-  const body = (await request.json()) as { question?: string; model?: string; sessionId?: string; simulationTheme?: string; history?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { question?: string; model?: string; sessionId?: string; simulationTheme?: string; history?: unknown; apiKey?: string };
   if (!body.question?.trim()) {
     return NextResponse.json({ error: "Query requires a question." }, { status: 400 });
+  }
+
+  const customKey = (request.headers.get("x-user-api-key") || request.headers.get("x-openai-key") || body.apiKey)?.trim();
+  if (customKey && customKey.startsWith("sk-") && customKey.length > 15) {
+    try {
+      await saveOpenAIApiKey(customKey);
+    } catch {}
   }
 
   const access = await getClientChatAccess();

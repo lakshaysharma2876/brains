@@ -3,9 +3,45 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const AUTH_COOKIE = "brainhq_client_mfa";
 
 export function isTongClientAuthorized(request: Request) {
-  const token = readCookie(request, AUTH_COOKIE);
-  return matchesToken(token, createClientAuthToken("mfa")) ||
-    (legacyPassphraseAccessEnabled() && matchesToken(token, createClientAuthToken("legacy")));
+  const token = readCookie(request, AUTH_COOKIE) || readCookie(request, "tong_client_auth");
+  if (
+    matchesToken(token, createClientAuthToken("mfa")) ||
+    (legacyPassphraseAccessEnabled() && matchesToken(token, createClientAuthToken("legacy")))
+  ) {
+    return true;
+  }
+
+  // Header-based authentication (for Chrome extension, CLI, and API consumers)
+  const authHeader = request.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
+  const customHeaderToken =
+    request.headers.get("x-brain-passphrase")?.trim() ||
+    request.headers.get("x-brain-token")?.trim() ||
+    request.headers.get("x-brain-api-key")?.trim();
+
+  const headerToken = bearerToken || customHeaderToken;
+  if (headerToken) {
+    if (
+      matchesToken(headerToken, createClientAuthToken("mfa")) ||
+      matchesToken(headerToken, createClientAuthToken("legacy"))
+    ) {
+      return true;
+    }
+    const adminToken = process.env.CLIENT_ADMIN_API_TOKEN?.trim();
+    if (adminToken && matchesToken(headerToken, adminToken)) {
+      return true;
+    }
+    const authSecret = process.env.BRAINHQ_CLIENT_AUTH_SECRET?.trim();
+    if (authSecret && matchesToken(headerToken, authSecret)) {
+      return true;
+    }
+    const legacyPass = legacyPassphrase();
+    if (legacyPass && matchesToken(headerToken, legacyPass)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**

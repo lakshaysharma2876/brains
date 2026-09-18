@@ -169,6 +169,6 @@ describe("brain API routes", () => {
 
 function authedRequest(input: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  headers.set("cookie", AUTH_COOKIE);
+  headers.set("cookie", `tong_client_auth=${createTongAuthToken()}`);
   return new Request(input, { ...init, headers });
 }

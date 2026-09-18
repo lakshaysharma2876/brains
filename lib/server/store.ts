@@ -302,6 +302,28 @@ If the corpus has not been indexed or no strong source match exists, say that in
     }
 
     if (this.chunks.length === 0) {
+      const generated = await generateGroundedAnswer({
+        question,
+        citations: [],
+        styleProfile: this.styleProfile,
+        skills: this.skills,
+        model,
+        chatMemory
+      });
+      if (generated) {
+        return {
+          answer: generated.answer,
+          citations: [],
+          activatedNodeIds: [],
+          graph: { ...this.graph, queryNode: createQueryPlaceholder(question), activeNodeIds: [] },
+          cost: calculateModelCost({
+            model,
+            inputTokens: generated.inputTokens,
+            outputTokens: generated.outputTokens
+          })
+        };
+      }
+
       const answer =
         `${getClientName()}'s memory has not been indexed yet. Upload files or connect sources, then run training before asking archive questions.`;
       return {
