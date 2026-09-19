@@ -1,4 +1,6 @@
   import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+  import { toFile } from "openai";
+  import { getOpenAIClient, getClientVectorStoreId } from "@/lib/openai";
 
   export const DEFAULT_CLIENT_ID = "client";
   export const TONG_CLIENT_ID = "tong";
@@ -1703,38 +1705,20 @@ export interface ClientOsSettings {
   }
 
   async function uploadMemoriesToOpenAIVectorStore(connection: ClientSourceConnection, memories: SourceMemory[]): Promise<string> {
-    const apiKey = process.env.OPENAI_API_KEY;
-    const vectorStoreId = process.env.OPENAI_VECTOR_STORE_ID;
-    if (!apiKey || !vectorStoreId) {
-      throw new Error("OPENAI_API_KEY and OPENAI_VECTOR_STORE_ID are required for source ingestion.");
-    }
+    const openai = getOpenAIClient();
+    const vectorStoreId = getClientVectorStoreId();
     const body = memories.map((memory) => formatSourceMemory(connection, memory)).join("\n");
-    const form = new FormData();
-    form.set("purpose", "assistants");
-    form.set("file", new Blob([body], { type: "text/plain" }), `${getClientId()}-${connection.provider}-${Date.now()}.txt`);
-    const uploadResponse = await fetch("https://api.openai.com/v1/files", {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}` },
-      body: form
+    const filename = `${getClientId()}-${connection.provider}-${Date.now()}.txt`;
+    const file = await openai.files.create({
+      file: await toFile(Buffer.from(body, "utf8"), filename, { type: "text/plain" }),
+      purpose: "assistants"
     });
-    const uploadJson = (await uploadResponse.json()) as { id?: string; error?: unknown };
-    if (!uploadResponse.ok || !uploadJson.id) {
-      throw new Error(`OpenAI file upload failed: ${JSON.stringify(uploadJson.error ?? uploadJson).slice(0, 400)}`);
-    }
-    const attachResponse = await fetch(`https://api.openai.com/v1/vector_stores/${vectorStoreId}/files`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ file_id: uploadJson.id })
+    const vectorStores = openai.vectorStores || (openai as any).beta?.vectorStores;
+    await vectorStores.files.create(vectorStoreId, {
+      file_id: file.id
     });
-    const attachJson = (await attachResponse.json()) as { error?: unknown };
-    if (!attachResponse.ok) {
-      throw new Error(`OpenAI vector store attach failed: ${JSON.stringify(attachJson.error ?? attachJson).slice(0, 400)}`);
-    }
-    await recordConnectorSyncJobForVisualMap(connection, memories, uploadJson.id, vectorStoreId);
-    return uploadJson.id;
+    await recordConnectorSyncJobForVisualMap(connection, memories, file.id, vectorStoreId);
+    return file.id;
   }
 
   async function recordConnectorSyncJobForVisualMap(

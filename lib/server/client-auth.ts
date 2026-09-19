@@ -27,8 +27,12 @@ export function isTongClientAuthorized(request: Request) {
     ) {
       return true;
     }
-    const adminToken = process.env.CLIENT_ADMIN_API_TOKEN?.trim();
+    const adminToken = process.env.CLIENT_ADMIN_API_TOKEN?.trim() || process.env.CLIENT_OS_ADMIN_TOKEN?.trim();
     if (adminToken && matchesToken(headerToken, adminToken)) {
+      return true;
+    }
+    const sourceSecret = process.env.CLIENT_SOURCE_SECRET?.trim();
+    if (sourceSecret && matchesToken(headerToken, sourceSecret)) {
       return true;
     }
     const authSecret = process.env.BRAINHQ_CLIENT_AUTH_SECRET?.trim();

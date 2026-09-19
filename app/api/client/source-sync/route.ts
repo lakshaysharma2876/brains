@@ -13,20 +13,24 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isTongClientAuthorized(request)) {
-    return NextResponse.json({ error: "Passphrase required." }, { status: 401 });
+  if (!isAuthorizedSyncRequest(request)) {
+    return NextResponse.json({ error: "Unauthorized source sync request." }, { status: 401 });
   }
   return NextResponse.json(await syncClientSources());
 }
 
 function isAuthorizedSyncRequest(request: Request): boolean {
   const authorization = request.headers.get("authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && authorization === `Bearer ${cronSecret}`) {
-    return true;
-  }
-  const adminToken = process.env.CLIENT_ADMIN_API_TOKEN;
-  if (adminToken && authorization === `Bearer ${adminToken}`) {
+  const token = authorization?.replace(/^Bearer\s+/i, "").trim();
+  const validTokens = [
+    process.env.CLIENT_SOURCE_SECRET?.trim(),
+    process.env.CLIENT_OS_ADMIN_TOKEN?.trim(),
+    process.env.CRON_SECRET?.trim(),
+    process.env.CLIENT_ADMIN_API_TOKEN?.trim(),
+    process.env.BRAINHQ_CLIENT_AUTH_SECRET?.trim()
+  ].filter(Boolean) as string[];
+
+  if (token && validTokens.includes(token)) {
     return true;
   }
   return isTongClientAuthorized(request);

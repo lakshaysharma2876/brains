@@ -13,7 +13,7 @@
     "test:e2e": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH playwright test",
     "sample:tong-dats": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH node scripts/sample-tong-dats.mjs",
     "ingest:tong-guan": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH node scripts/ingest-tong-guan.mjs",
-    "ingest:client": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH node scripts/ingest-tong-guan.mjs"
+    "ingest:client": "PATH=./node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$PATH node scripts/ingest-client.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.7",
