@@ -576,61 +576,85 @@ export function ClientSettingsPanel({
     setUploading(true);
     setUploadMessage("");
     try {
-      setUploadMessage("Preparing secure storage upload...");
-      const signResponse = await fetch("/api/client/uploads/sign", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          files: uploadFiles.map((file) => ({
-            name: file.name,
-            size: file.size,
-            type: file.type || "application/octet-stream",
-            lastModified: file.lastModified
-          }))
-        })
-      });
-      const signedJson = (await signResponse.json().catch(() => null)) as SignedUploadResponse | null;
-      if (!signResponse.ok || !signedJson?.session) {
-        throw new Error(signedJson?.error ?? "Could not prepare secure storage upload.");
-      }
+      try {
+        setUploadMessage("Preparing secure storage upload...");
+        const signResponse = await fetch("/api/client/uploads/sign", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            files: uploadFiles.map((file) => ({
+              name: file.name,
+              size: file.size,
+              type: file.type || "application/octet-stream",
+              lastModified: file.lastModified
+            }))
+          })
+        });
+        const signedJson = (await signResponse.json().catch(() => null)) as SignedUploadResponse | null;
+        if (!signResponse.ok || !signedJson?.session) {
+          throw new Error(signedJson?.error ?? "Could not prepare secure storage upload.");
+        }
 
-      const signedFiles = signedJson.session.files;
-      if (signedFiles.length !== uploadFiles.length) {
-        throw new Error("Storage prepared a different number of files than selected.");
-      }
+        const signedFiles = signedJson.session.files;
+        if (signedFiles.length !== uploadFiles.length) {
+          throw new Error("Storage prepared a different number of files than selected.");
+        }
 
-      for (let index = 0; index < uploadFiles.length; index += 1) {
-        const file = uploadFiles[index];
-        const signedFile = signedFiles[index];
-        setUploadMessage(`Uploading ${index + 1} of ${uploadFiles.length}: ${file.name}`);
-        await uploadFileToSignedStorage(file, signedFile);
-      }
+        for (let index = 0; index < uploadFiles.length; index += 1) {
+          const file = uploadFiles[index];
+          const signedFile = signedFiles[index];
+          setUploadMessage(`Uploading ${index + 1} of ${uploadFiles.length}: ${file.name}`);
+          await uploadFileToSignedStorage(file, signedFile);
+        }
 
-      setUploadMessage("Queueing uploaded files for memory training...");
-      const completeResponse = await fetch("/api/client/uploads/complete", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jobId: signedJson.session.jobId,
-          notes: uploadNotes.trim(),
-          files: signedFiles.map((file) => ({
-            name: file.name,
-            size: file.size,
-            type: file.type,
-            path: file.path
-          }))
-        })
-      });
-      const json = (await completeResponse.json().catch(() => null)) as CompleteUploadResponse | null;
-      if (!completeResponse.ok || !json?.job) {
-        throw new Error(json?.error ?? "Could not queue this training upload.");
+        setUploadMessage("Queueing uploaded files for memory training...");
+        const completeResponse = await fetch("/api/client/uploads/complete", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jobId: signedJson.session.jobId,
+            notes: uploadNotes.trim(),
+            files: signedFiles.map((file) => ({
+              name: file.name,
+              size: file.size,
+              type: file.type,
+              path: file.path
+            }))
+          })
+        });
+        const json = (await completeResponse.json().catch(() => null)) as CompleteUploadResponse | null;
+        if (!completeResponse.ok || !json?.job) {
+          throw new Error(json?.error ?? "Could not queue this training upload.");
+        }
+        const queuedJob = json.job;
+        setUploadFiles([]);
+        setUploadNotes("");
+        setBilling(json.storage ?? null);
+        setTrainingJobs((current) => [queuedJob, ...current.filter((job) => job.jobId !== queuedJob.jobId)]);
+        setUploadMessage(`Training queued. Estimated completion: ${new Date(queuedJob.estimatedCompletionAt).toLocaleString()}.`);
+      } catch (directError) {
+        // If direct upload fails due to CORS or network errors, attempt server-side proxy upload
+        setUploadMessage("Direct upload was blocked (CORS / network). Falling back to server upload...");
+        const formData = new FormData();
+        uploadFiles.forEach((file) => formData.append("files", file));
+        if (uploadNotes.trim()) {
+          formData.append("notes", uploadNotes.trim());
+        }
+        const serverUploadResponse = await fetch("/api/client/uploads", {
+          method: "POST",
+          body: formData
+        });
+        const serverJson = (await serverUploadResponse.json().catch(() => null)) as CompleteUploadResponse | null;
+        if (!serverUploadResponse.ok || !serverJson?.job) {
+          throw new Error(serverJson?.error ?? (directError instanceof Error ? directError.message : "Could not complete training upload."));
+        }
+        const queuedJob = serverJson.job;
+        setUploadFiles([]);
+        setUploadNotes("");
+        setBilling(serverJson.storage ?? null);
+        setTrainingJobs((current) => [queuedJob, ...current.filter((job) => job.jobId !== queuedJob.jobId)]);
+        setUploadMessage(`Training queued. Estimated completion: ${new Date(queuedJob.estimatedCompletionAt).toLocaleString()}.`);
       }
-      const queuedJob = json.job;
-      setUploadFiles([]);
-      setUploadNotes("");
-      setBilling(json.storage ?? null);
-      setTrainingJobs((current) => [queuedJob, ...current.filter((job) => job.jobId !== queuedJob.jobId)]);
-      setUploadMessage(`Training queued. Estimated completion: ${new Date(queuedJob.estimatedCompletionAt).toLocaleString()}.`);
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : "Could not queue this training upload.");
     } finally {

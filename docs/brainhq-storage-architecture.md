@@ -49,6 +49,37 @@ AWS_SECRET_ACCESS_KEY=
 
 If you need a different AWS account or bucket policy, keep those values in the AWS account configuration rather than adding app-specific storage env vars.
 
+### AWS S3 Bucket CORS Configuration
+
+Because direct browser-to-S3 uploads use `PUT` requests with `Content-Type` headers, S3 requires a CORS policy on the bucket.
+
+In the **AWS Console** -> **Amazon S3** -> Select bucket -> **Permissions** tab -> **Cross-origin resource sharing (CORS)**, configure:
+
+```json
+[
+  {
+    "AllowedHeaders": [
+      "*"
+    ],
+    "AllowedMethods": [
+      "PUT",
+      "POST",
+      "GET",
+      "HEAD"
+    ],
+    "AllowedOrigins": [
+      "*"
+    ],
+    "ExposeHeaders": [
+      "ETag"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+*(Replace `"*"` in `AllowedOrigins` with your specific production and local origins, e.g. `["http://localhost:3000", "https://your-domain.com"]`, if desired).*
+
 ## Scaling Beyond Supabase
 
 For TB-scale archives, keep the upload API shape and swap the backend storage adapter when needed:
